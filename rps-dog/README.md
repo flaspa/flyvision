@@ -23,6 +23,14 @@ On 80 held-out photos in evening light: fly brain 81%, neural net 82% (with the 
 2,000 cells and 16×16 for both: 71% and 55%; trained on daylight photos only: 36% and 46%).
 Details: [docs/benchmark.md](docs/benchmark.md), with the scripts that made the numbers.
 
+A third toggle, **Fly brain (FlyWire wiring)**, uses the real projection neuron -> Kenyon cell
+synapses of both mushroom bodies from FlyWire FAFB v783 (296 projection neurons, 4750
+Kenyon cells, 22298 connections). It is built at startup from the release files in
+`~/Code/Drosophila/datasets/FAFB_v783` (`--fafb DIR`; download them from the FlyWire Codex) and
+cached in `~/.cache/rps-dog/`; without them the toggle is hidden. It is less accurate than the
+random wiring here, and a shuffled copy of it scores the same (daylight 68% vs 70%, evening 60%
+vs 60%): see [docs/benchmark.md](docs/benchmark.md).
+
 The slider and the model toggle are remembered between runs in `~/.config/rps-dog/settings.json`.
 
 ```sh

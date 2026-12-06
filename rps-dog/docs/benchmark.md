@@ -25,6 +25,41 @@ trained on). Made by `evening_eval.py` with the app's own code (raw numbers in `
 uv run python demos/rps-dog/docs/evening_eval.py   # from flybrain/
 ```
 
+## FlyWire wiring: the fly brain with real synapses (2026-12-05)
+
+The third toggle in the app. The projection neuron -> Kenyon cell synapses of both mushroom
+bodies, from the FlyWire FAFB v783 release (classification, consolidated cell types,
+connections_princeton): 296 projection neurons (`ALPN`), 4750 Kenyon cells
+(`Kenyon_Cell`), 22298 connected pairs with at least 5 synapses (the FlyWire Codex
+default), each Kenyon cell taking the synapse-weighted mean of its projection neurons. Each
+side keeps its top 5% of Kenyon cells active (one APL neuron per side). Projection neurons of
+the same glomerulus (cell type) share one input channel: 76 channels. The fly smells rather
+than sees, so the step from the 768 image values to those channels is a fixed random mix: it
+has no biological counterpart. Built from the files on this computer; no FlyWire data is in this
+repository (`src/rps_dog/connectome.py`).
+
+Mean ± std over 3 seeds. Daylight: 160 training photos, 80 test photos. Evening: 400 training
+photos (all daylight + evening training), 80 evening test photos. Made by `connectome_eval.py`
+(raw numbers in `connectome.json`).
+
+| Model | Daylight | Evening |
+|---|---:|---:|
+| Fly brain, random wiring (6000 KCs, 7 random inputs each) | 77% ± 1% | 77% ± 4% |
+| Fly brain, FlyWire wiring (both mushroom bodies) | 68% ± 1% | 60% ± 7% |
+| Control: FlyWire wiring shuffled | 70% ± 4% | 60% ± 8% |
+| Standard neural net (32x32) | 79% ± 3% | 83% ± 4% |
+
+- The real wiring is less accurate than the random wiring on this task, mostly because every
+  image has to pass through 76 glomerulus channels (the random wiring reads the pixels
+  directly) and the real mushroom bodies have fewer Kenyon cells (4750 against 6,000).
+- The shuffled control (same number of connections per cell, same synapse counts, joined at
+  random) scores the same as the real wiring: for recognising these photos, which projection
+  neuron connects to which Kenyon cell gives no measurable advantage.
+
+```sh
+uv run python demos/rps-dog/docs/connectome_eval.py   # from flybrain/; needs the FAFB v783 files
+```
+
 ## Daylight: the first benchmark, model setups as first copied
 
 Data: `datasets/rps_grove_upright` (the 240 photos of `rps_grove`, all turned right side up;

@@ -1,0 +1,95 @@
+{
+  "wiring": {
+    "projection_neurons": 296,
+    "kenyon_cells": 4750,
+    "connections": 22298,
+    "glomerulus_channels": 76,
+    "min_synapses": 5
+  },
+  "results": [
+    {
+      "model": "Fly brain, random wiring (6000 KCs, 7 random inputs each)",
+      "daylight": {
+        "mean": 0.7749999999999999,
+        "std": 0.010206207261596585,
+        "runs": [
+          0.7625,
+          0.7875,
+          0.775
+        ]
+      },
+      "evening": {
+        "mean": 0.7708333333333334,
+        "std": 0.03584302194601095,
+        "runs": [
+          0.8125,
+          0.775,
+          0.725
+        ]
+      }
+    },
+    {
+      "model": "Fly brain, FlyWire wiring (both mushroom bodies)",
+      "daylight": {
+        "mean": 0.6749999999999999,
+        "std": 0.010206207261596585,
+        "runs": [
+          0.6875,
+          0.675,
+          0.6625
+        ]
+      },
+      "evening": {
+        "mean": 0.6041666666666666,
+        "std": 0.06947221666888777,
+        "runs": [
+          0.7,
+          0.575,
+          0.5375
+        ]
+      }
+    },
+    {
+      "model": "Control: FlyWire wiring shuffled",
+      "daylight": {
+        "mean": 0.7000000000000001,
+        "std": 0.03679900360969937,
+        "runs": [
+          0.7375,
+          0.65,
+          0.7125
+        ]
+      },
+      "evening": {
+        "mean": 0.6,
+        "std": 0.08354140689901429,
+        "runs": [
+          0.7125,
+          0.5125,
+          0.575
+        ]
+      }
+    },
+    {
+      "model": "Standard neural net (32x32)",
+      "daylight": {
+        "mean": 0.7916666666666666,
+        "std": 0.03118047822311617,
+        "runs": [
+          0.825,
+          0.75,
+          0.8
+        ]
+      },
+      "evening": {
+        "mean": 0.8291666666666666,
+        "std": 0.03584302194601095,
+        "runs": [
+          0.825,
+          0.7875,
+          0.875
+        ]
+      }
+    }
+  ]
+}

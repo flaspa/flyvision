@@ -11,7 +11,7 @@ h1 { font: 600 1.5rem/1.2 var(--font-headline); margin: 0 0 12px; }
 .cam.flip { transform: rotate(180deg); }
 .cam { width: 100%; aspect-ratio: 1/1; object-fit: contain; background: #111; border-radius: var(--r-sm); display: block; }
 .toggle { display: flex; gap: 0; margin: 4px 0 18px; }
-.toggle button { flex: 1; min-height: 48px; font: 700 14px/1 var(--font-label); letter-spacing: .08em; text-transform: uppercase;
+.toggle button { flex: 1; min-height: 48px; line-height: 1.25 !important; padding: 6px 8px; font: 700 14px/1 var(--font-label); letter-spacing: .08em; text-transform: uppercase;
   border: 2px solid var(--primary); background: var(--surface); color: var(--primary); cursor: pointer; }
 .toggle button:first-child { border-radius: var(--r-full) 0 0 var(--r-full); } .toggle button:last-child { border-radius: 0 var(--r-full) var(--r-full) 0; }
 .agree { display: flex; align-items: center; gap: 12px; margin: -6px 0 18px; font: 600 14px/1.3 var(--font-label); }
@@ -42,7 +42,7 @@ td, th { padding: 4px; border-bottom: 1px solid var(--outline-variant); text-ali
   <div class="small" id="camstate">camera: -</div></div>
 <div class="card">
   <div class="label">Model</div>
-  <div class="toggle"><button id="m-fly">Fly brain</button><button id="m-mlp">Standard neural net</button></div>
+  <div class="toggle"><button id="m-fly">Fly brain</button><button id="m-conn" hidden>Fly brain<br>FlyWire wiring</button><button id="m-mlp">Standard neural net</button></div>
   <div class="label">Same pose in a row before the dog moves</div>
   <div class="agree"><input type="range" id="agree" min="3" max="10" step="1" value="3"><b id="agreev">3 (0.4 s)</b></div>
   <div class="label">Prediction</div>
@@ -60,6 +60,7 @@ td, th { padding: 4px; border-bottom: 1px solid var(--outline-variant); text-ali
   <div class="label" style="margin-top:14px">Benchmark: 80 held-out photos in evening light</div>
   <table><tr><th>Model</th><th>Test accuracy</th><th>Training time</th></tr>
     <tr><td>Fly brain (mushroom body)</td><td>81%</td><td>~40 ms</td></tr>
+    <tr><td>Fly brain, FlyWire wiring</td><td>60%</td><td>~20 ms</td></tr>
     <tr><td>Standard neural net (MLP)</td><td>82%</td><td>~170 ms</td></tr></table>
   <div class="small" id="robot"></div>
 </div></main>
@@ -68,6 +69,7 @@ const $ = (id) => document.getElementById(id);
 const post = (b) => fetch("/api/command", { method: "POST", body: JSON.stringify(b) });
 $("m-fly").onclick = () => post({ action: "mode", mode: "fly" });
 $("m-mlp").onclick = () => post({ action: "mode", mode: "mlp" });
+$("m-conn").onclick = () => post({ action: "mode", mode: "conn" });
 const agreeText = (n) => `${n} (${(n / 8).toFixed(1)} s)`;  // the camera sends 8 frames a second
 let agreeBusy = 0, agreeTimer = null;  // while the slider is being moved, the server does not move it back
 function sendAgree() {  // says so on the page if the app does not get it within 2 s
@@ -116,6 +118,7 @@ function onFrame(e) {
   const f = JSON.parse(e.data);
   if (f.need && Date.now() - agreeBusy > 3000) { $("agree").value = f.need; $("agreev").textContent = agreeText(f.need); }
   $("m-fly").classList.toggle("on", f.mode === "fly"); $("m-mlp").classList.toggle("on", f.mode === "mlp");
+  $("m-conn").classList.toggle("on", f.mode === "conn"); $("m-conn").hidden = !(f.modes && f.modes.conn);
   $("emoji").textContent = f.emoji || "?"; $("pred").textContent = f.pred || "-";
   $("cam").classList.toggle("flip", !!f.flipped);  // show the camera right side up
   $("doing").textContent = f.doing || "-"; $("doingbox").classList.toggle("stopped", f.stopped);

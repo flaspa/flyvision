@@ -31,6 +31,7 @@ from flybrain_demo_api.web import DashboardServer, FrameHub
 from flybrain_edge.bittle import Bittle, BleTransport, MockBittle, MockTransport, open_transport
 from flybrain_edge.bittle import protocol as P
 
+from . import connectome
 from .models import CLASSES, MLP, MushroomBody, load, prep
 
 PROG = "rps-dog"
@@ -65,7 +66,11 @@ def save_settings(values: dict) -> None:
 
 
 BUTTON_PAUSE_S = 4.0  # after a command button, gestures wait this long (the move is seen)
-MODES = {"fly": "Fly brain", "mlp": "Standard neural net"}
+MODES = {
+    "fly": "Fly brain",
+    "conn": "Fly brain (FlyWire wiring)",
+    "mlp": "Standard neural net",
+}
 # Each model with the setup that recognised gestures best in evening light (held-out photos,
 # 2026-12-05): the fly brain at 16x16 with 6000 Kenyon cells and a scaled readout (rock 35% ->
 # 65%, all 71% -> 81%); the neural net on a sharper 32x32 picture (55% -> 82%, empty scene 100%).
@@ -73,6 +78,10 @@ SETUP = {
     "fly": (16, lambda n: MushroomBody(n, n_kc=6000, unit=True), "16x16, 6000 Kenyon cells"),
     "mlp": (32, lambda n: MLP(n), "32x32, 64 hidden units"),
 }
+# The third toggle: the real projection neuron -> Kenyon cell synapses of both mushroom bodies
+# (FlyWire FAFB v783, built from the release files on this computer; see connectome.py).
+# Measured 2026-12-05 (docs/connectome_eval.py): less accurate than the random wiring here.
+CONN_SIDE = 16
 TRICKS = {"hi", "pee"}  # acknowledged by the firmware only when finished, several seconds later
 # Buttons on the page: the firmware's built-in postures and tricks (no gaits: they walk off).
 MANUAL = [
@@ -117,6 +126,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--camera-port", metavar="PATH", help="the Grove camera's port (default: find)")
     ap.add_argument("--data", type=Path, default=DATA, help="dataset folder with train/ and test/")
+    ap.add_argument(
+        "--fafb",
+        type=Path,
+        default=connectome.FAFB,
+        help="FlyWire FAFB v783 files, for the FlyWire-wiring fly brain (default: %(default)s)",
+    )
     ap.add_argument(
         "--extra",
         type=Path,
@@ -226,13 +241,33 @@ def main(argv: list[str] | None = None) -> int:
     for f in folders[1:]:
         if f.parent != a.data:
             print(f"{PROG}: + photos from {f.parent.name}/{f.name}", flush=True)
+    setup = dict(SETUP)
+    if connectome.available(a.fafb):
+        try:
+            wiring = connectome.load_wiring(a.fafb)
+            probe = connectome.FlyConnectome(768, wiring)
+            setup = {
+                "fly": SETUP["fly"],
+                "conn": (
+                    CONN_SIDE,
+                    lambda n: connectome.FlyConnectome(n, wiring),
+                    f"FlyWire v783: {probe.n_pn} projection neurons, {probe.n_kc} Kenyon cells, "
+                    f"{probe.n_syn} connections",
+                ),
+                "mlp": SETUP["mlp"],
+            }
+        except Exception as e:  # noqa: BLE001 - the other two models still run
+            print(f"{PROG}: FlyWire wiring not available: {e}", file=sys.stderr)
+    else:
+        print(f"{PROG}: FlyWire files not found in {a.fafb}: two models only", flush=True)
+    modes = {k: MODES[k] for k in setup}
     models, info = {}, {}
-    for key, (side, make, what) in SETUP.items():
+    for key, (side, make, what) in setup.items():
         X, y = gather(side)
         t = time.perf_counter()
         models[key] = (make(X.shape[1]).fit(X, y), side)
         info[key] = {
-            "name": MODES[key],
+            "name": modes[key],
             "train_ms": round((time.perf_counter() - t) * 1000, 1),
             "photos": len(X),
             "setup": what,
@@ -362,7 +397,7 @@ def main(argv: list[str] | None = None) -> int:
 
     saved = {} if a.mock else load_settings()
     st = {
-        "mode": saved.get("mode") if saved.get("mode") in MODES else "fly",
+        "mode": saved.get("mode") if saved.get("mode") in modes else "fly",
         "pred": None,
         "ms": None,
         "move": None,
@@ -383,7 +418,7 @@ def main(argv: list[str] | None = None) -> int:
             save_settings({"mode": st["mode"], "agree": st["agree"]})
 
     def on_command(cmd: dict) -> dict:
-        if cmd.get("action") == "mode" and cmd.get("mode") in MODES:
+        if cmd.get("action") == "mode" and cmd.get("mode") in modes:
             with st["lock"]:
                 st["mode"] = cmd["mode"]
                 st["votes"].clear()
@@ -450,7 +485,7 @@ def main(argv: list[str] | None = None) -> int:
             hub.publish(
                 {
                     "mode": st["mode"],
-                    "modes": MODES,
+                    "modes": modes,
                     "pred": st["pred"],
                     "emoji": EMOJI.get(st["pred"], ""),
                     "raw": st["raw"],
