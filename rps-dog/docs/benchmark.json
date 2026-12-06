@@ -1,0 +1,202 @@
+[
+  {
+    "model": "Fly mushroom body",
+    "n_per_class": 1,
+    "acc_mean": 0.33124999999999993,
+    "acc_std": 0.06737256489105932,
+    "draws": 10,
+    "train_ms": 0.7437125022988766,
+    "predict_ms": 0.034772446160786785,
+    "size_kb": 85.9375
+  },
+  {
+    "model": "Fly mushroom body",
+    "n_per_class": 3,
+    "acc_mean": 0.41375,
+    "acc_std": 0.08614123577010026,
+    "draws": 10,
+    "train_ms": 0.8090666000498459,
+    "predict_ms": 0.032270938718284015,
+    "size_kb": 85.9375
+  },
+  {
+    "model": "Fly mushroom body",
+    "n_per_class": 5,
+    "acc_mean": 0.4887499999999999,
+    "acc_std": 0.06481946081232084,
+    "draws": 10,
+    "train_ms": 1.1601502978010103,
+    "predict_ms": 0.034832653800549444,
+    "size_kb": 85.9375
+  },
+  {
+    "model": "Fly mushroom body",
+    "n_per_class": 10,
+    "acc_mean": 0.56875,
+    "acc_std": 0.0709863543225034,
+    "draws": 10,
+    "train_ms": 1.8109584983903915,
+    "predict_ms": 0.03193135253241052,
+    "size_kb": 85.9375
+  },
+  {
+    "model": "Fly mushroom body",
+    "n_per_class": 40,
+    "acc_mean": 0.6625,
+    "acc_std": 0.0,
+    "draws": 1,
+    "train_ms": 6.012165977153927,
+    "predict_ms": 0.03397136279090773,
+    "size_kb": 85.9375
+  },
+  {
+    "model": "Control: no fly sparsity (dense, 50% active)",
+    "n_per_class": 1,
+    "acc_mean": 0.375,
+    "acc_std": 0.05590169943749474,
+    "draws": 10,
+    "train_ms": 0.42973759991582483,
+    "predict_ms": 0.041022187506314374,
+    "size_kb": 6031.25
+  },
+  {
+    "model": "Control: no fly sparsity (dense, 50% active)",
+    "n_per_class": 3,
+    "acc_mean": 0.45625,
+    "acc_std": 0.07229496870460628,
+    "draws": 10,
+    "train_ms": 0.8360415988136083,
+    "predict_ms": 0.04206984627671773,
+    "size_kb": 6031.25
+  },
+  {
+    "model": "Control: no fly sparsity (dense, 50% active)",
+    "n_per_class": 5,
+    "acc_mean": 0.5062500000000001,
+    "acc_std": 0.05007806406002533,
+    "draws": 10,
+    "train_ms": 1.355874800356105,
+    "predict_ms": 0.042793491265911136,
+    "size_kb": 6031.25
+  },
+  {
+    "model": "Control: no fly sparsity (dense, 50% active)",
+    "n_per_class": 10,
+    "acc_mean": 0.5287499999999999,
+    "acc_std": 0.035377429245212276,
+    "draws": 10,
+    "train_ms": 2.2547499975189567,
+    "predict_ms": 0.04304588630475336,
+    "size_kb": 6031.25
+  },
+  {
+    "model": "Control: no fly sparsity (dense, 50% active)",
+    "n_per_class": 40,
+    "acc_mean": 0.625,
+    "acc_std": 0.0,
+    "draws": 1,
+    "train_ms": 7.312458998057991,
+    "predict_ms": 0.04784635020769201,
+    "size_kb": 6031.25
+  },
+  {
+    "model": "Standard neural net (MLP, backprop)",
+    "n_per_class": 1,
+    "acc_mean": 0.37750000000000006,
+    "acc_std": 0.07640353394968062,
+    "draws": 10,
+    "train_ms": 56.57688750652596,
+    "predict_ms": 0.0010092211959999986,
+    "size_kb": 193.265625
+  },
+  {
+    "model": "Standard neural net (MLP, backprop)",
+    "n_per_class": 3,
+    "acc_mean": 0.5425,
+    "acc_std": 0.07628073151196178,
+    "draws": 10,
+    "train_ms": 57.92006670671981,
+    "predict_ms": 0.0009893737296806646,
+    "size_kb": 193.265625
+  },
+  {
+    "model": "Standard neural net (MLP, backprop)",
+    "n_per_class": 5,
+    "acc_mean": 0.6525,
+    "acc_std": 0.0526782687642637,
+    "draws": 10,
+    "train_ms": 57.8733832022408,
+    "predict_ms": 0.000993542416836135,
+    "size_kb": 193.265625
+  },
+  {
+    "model": "Standard neural net (MLP, backprop)",
+    "n_per_class": 10,
+    "acc_mean": 0.7449999999999999,
+    "acc_std": 0.03588175023601832,
+    "draws": 10,
+    "train_ms": 59.67194170225412,
+    "predict_ms": 0.000924322484934237,
+    "size_kb": 193.265625
+  },
+  {
+    "model": "Standard neural net (MLP, backprop)",
+    "n_per_class": 40,
+    "acc_mean": 0.8875,
+    "acc_std": 0.0,
+    "draws": 1,
+    "train_ms": 78.00129198585637,
+    "predict_ms": 0.0010619751265039667,
+    "size_kb": 193.265625
+  },
+  {
+    "model": "Nearest neighbour (pixels)",
+    "n_per_class": 1,
+    "acc_mean": 0.38875,
+    "acc_std": 0.07255385930465727,
+    "draws": 10,
+    "train_ms": 0.005362700903788209,
+    "predict_ms": 0.009911978741001802,
+    "size_kb": 3.0
+  },
+  {
+    "model": "Nearest neighbour (pixels)",
+    "n_per_class": 3,
+    "acc_mean": 0.5675,
+    "acc_std": 0.08370334521391604,
+    "draws": 10,
+    "train_ms": 0.006500002928078175,
+    "predict_ms": 0.005874739945284092,
+    "size_kb": 9.0
+  },
+  {
+    "model": "Nearest neighbour (pixels)",
+    "n_per_class": 5,
+    "acc_mean": 0.6525,
+    "acc_std": 0.05667892024377317,
+    "draws": 10,
+    "train_ms": 0.00755429791752249,
+    "predict_ms": 0.009185673843603581,
+    "size_kb": 15.0
+  },
+  {
+    "model": "Nearest neighbour (pixels)",
+    "n_per_class": 10,
+    "acc_mean": 0.7300000000000001,
+    "acc_std": 0.04190763653560053,
+    "draws": 10,
+    "train_ms": 0.01740020525176078,
+    "predict_ms": 0.020192134943499696,
+    "size_kb": 30.0
+  },
+  {
+    "model": "Nearest neighbour (pixels)",
+    "n_per_class": 40,
+    "acc_mean": 0.8125,
+    "acc_std": 0.0,
+    "draws": 1,
+    "train_ms": 0.044666987378150225,
+    "predict_ms": 0.17691978755465243,
+    "size_kb": 120.0
+  }
+]
