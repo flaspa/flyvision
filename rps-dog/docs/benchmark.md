@@ -1,5 +1,32 @@
 # Rock-paper-scissors: fly mushroom body vs standard neural net
 
+## Background subtraction (2026-12-05)
+
+`docs/bgsub_eval.py` → `docs/bgsub.json`. The empty scene is subtracted from each photo
+(normalised as in the app). Mean over 3 seeds; "new scene" = trained on daylight only, tested on
+the evening photos with the evening background (as after pressing Resample background); "live
+empty" = the 16 empty-scene frames that the models read as scissors, background from the first 8,
+share of the last 8 read as "none".
+
+| Model | Input | Daylight | Evening | New scene | Live empty → none |
+|---|---|---|---|---|---|
+| Fly brain (random wiring) | original | 77% | 77% | 39% | 0% |
+| | **hand gate + original** | 77% | 77% | **62%** | **100%** |
+| | photo − background | 77% | 77% | 25% | 100% |
+| | photo + difference | 77% | 76% | 58% | 0% |
+| Fly brain (FlyWire wiring) | original | 68% | 60% | 24% | 0% |
+| | **hand gate + original** | 68% | 60% | **45%** | **100%** |
+| Standard neural net | original | 79% | 83% | 32% | 100% |
+| | **hand gate + original** | 79% | 83% | **46%** | **100%** |
+| | photo − background | 79% | 70% | 25% | 100% |
+| | photo + difference (closest background) | 78% | 86% | 48% | 100% |
+
+Feeding the models photo − background loses accuracy: each session's photos were taken across
+several slightly different scenes, so its background is blurred (empty photos differ from it by
+0.23, live frames from a fresh background by 0.03). The hand gate (if the frame hardly differs
+from the background, the answer is "none"; otherwise the unchanged model decides) never costs
+accuracy and helps most where the scene is new. The app uses it, behind a toggle.
+
 ## Latest benchmark: the app's three models (2026-12-05)
 
 The three models exactly as the app builds them (`rps_dog.models`, `rps_dog.connectome`), with

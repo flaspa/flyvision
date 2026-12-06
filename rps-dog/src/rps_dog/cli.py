@@ -16,6 +16,7 @@ import argparse
 import json
 import signal
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
@@ -39,6 +40,23 @@ DATA = Path("~/Code/Drosophila/datasets/rps_grove_upright").expanduser()  # righ
 if not DATA.is_dir():
     DATA = DATA.with_name("rps_grove")  # the originals (auto-orientation turns them anyway)
 EXTRA = DATA.with_name("rps_grove_session2")  # photos in other light, trained on too
+# "Learn empty scene" saves frames here (train/none) and retrains; delete the folder to forget.
+LIVE = DATA.with_name("rps_grove_live")
+LEARN_FRAMES = 16  # about 2 s of camera frames
+RETRY_S = 30.0  # without the dog: try to connect again this often
+# Background subtraction (a toggle on the page, off by default): the app keeps a picture of the
+# empty scene (32x32, normalised like the models' input) and compares every frame with it, as
+# the mean |frame - background|. Below GATE_T the answer is "none" without asking the model; above
+# it, the model decides as before. Measured 2026-12-05 (docs/bgsub_eval.py): live empty frames
+# differ from a fresh background by 0.03, frames from each other by 0.03, a hand by 0.28 and
+# more. While the scene is empty and still, the background follows it slowly (light changing);
+# while a hand is in view it is frozen.
+BG_SIDE = 32
+GATE_T = 0.12
+BG_UPDATE_T = 0.08  # follow the scene only while it is this close to the background
+STILL_T = 0.06  # frame to frame below this: nothing moving
+BG_ALPHA = 0.05  # each still, empty frame moves the background 5% toward it (about 2.5 s)
+SCENE_HINT_S = 10.0  # still but different from the background this long: ask for a resample
 MOVES = {"rock": "sit", "paper": "str", "scissors": "hi", "none": "up"}  # none: stand
 DOING = {"rock": "sitting", "paper": "stretching", "scissors": "saying hi", "none": "standing"}
 EMOJI = {"rock": "✊", "paper": "✋", "scissors": "✌️", "none": "—"}
@@ -158,6 +176,13 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="skip the per-photo brightness normalisation (as in the benchmark)",
     )
+    ap.add_argument(
+        "--gate-threshold",
+        type=float,
+        default=GATE_T,
+        help="background subtraction: mean |frame - background| above which a hand is in view "
+        "(default %(default)s)",
+    )
     ap.add_argument("--http-port", type=int, default=8797)
     ap.add_argument("--open", action="store_true")
     ap.add_argument("--no-open", action="store_true")
@@ -224,14 +249,29 @@ def main(argv: list[str] | None = None) -> int:
     from . import models as _m
 
     _m.NORMALIZE = not a.no_normalize
-    turned = _m.fit_orientation(a.data)  # photos and live frames to one orientation
-    print(f"{PROG}: auto-orientation on ({turned} empty-scene photos were upside down)", flush=True)
+    if a.data.name.endswith("_upright"):  # every photo already right side up
+        _m.AUTO_ORIENT = False
+        print(
+            f"{PROG}: photos are right side up; live frames used as the camera sends them"
+            + (f", turned {a.rotate} degrees" if a.rotate else ""),
+            flush=True,
+        )
+    else:  # the originals: turn each training photo to one orientation
+        turned = _m.fit_orientation(a.data)
+        print(
+            f"{PROG}: auto-orientation of the training photos ({turned} empty-scene photos "
+            "were upside down)",
+            flush=True,
+        )
     folders = [train_dir]
     if a.train_on == "all" and (a.data / "test").is_dir():  # every photo: train + test
         folders.append(a.data / "test")
     extras = a.extra if a.extra is not None else ([EXTRA] if EXTRA.is_dir() and not a.mock else [])
     for folder in extras:  # e.g. the same scene in evening light
         folders += [folder / s for s in ("train", "test") if (folder / s).is_dir()]
+    live = Path(tempfile.mkdtemp(prefix="rps-dog-live-")) if a.mock else LIVE
+    if (live / "train").is_dir():
+        folders.append(live / "train")
 
     def gather(side: int):
         parts = [load(f, side) for f in folders]
@@ -261,19 +301,24 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"{PROG}: FlyWire files not found in {a.fafb}: two models only", flush=True)
     modes = {k: MODES[k] for k in setup}
-    models, info = {}, {}
-    for key, (side, make, what) in setup.items():
-        X, y = gather(side)
-        t = time.perf_counter()
-        models[key] = (make(X.shape[1]).fit(X, y), side)
-        info[key] = {
-            "name": modes[key],
-            "train_ms": round((time.perf_counter() - t) * 1000, 1),
-            "photos": len(X),
-            "setup": what,
-        }
+
+    def train_all() -> tuple[dict, dict]:
+        built, about = {}, {}
+        for key, (side, make, what) in setup.items():
+            X, y = gather(side)
+            t = time.perf_counter()
+            built[key] = (make(X.shape[1]).fit(X, y), side)
+            about[key] = {
+                "name": modes[key],
+                "train_ms": round((time.perf_counter() - t) * 1000, 1),
+                "photos": len(X),
+                "setup": what,
+            }
+        return built, about
+
+    models, info = train_all()
     print(
-        f"{PROG}: trained on {len(X)} photos: "
+        f"{PROG}: trained on {next(iter(info.values()))['photos']} photos: "
         + ", ".join(f"{v['name']} {v['train_ms']} ms" for v in info.values()),
         flush=True,
     )
@@ -288,13 +333,11 @@ def main(argv: list[str] | None = None) -> int:
     previous = signal.signal(signal.SIGINT, on_signal), signal.signal(signal.SIGTERM, on_signal)
 
     # ---- robot: connect once, keep it -------------------------------------------------
+    # The demo runs with or without the dog: it connects in the background, and while there
+    # is no dog the page shows what the dog would do.
     status.state("connecting")
-    try:
-        bot = connect_robot(a)
-    except Exception as e:  # noqa: BLE001 - not found, refused, Bluetooth off
-        signal.signal(signal.SIGINT, previous[0])
-        signal.signal(signal.SIGTERM, previous[1])
-        return fail(4, f"cannot connect to the dog: {e}")
+    want_dog = not a.no_robot
+    bot = connect_robot(a) if a.mock else None  # the simulated dog connects at once
 
     # ---- camera -------------------------------------------------------------------------
     hub = FrameHub()
@@ -307,38 +350,121 @@ def main(argv: list[str] | None = None) -> int:
 
     link = {
         "bot": bot,
-        "state": "connected" if bot else "none",
+        "state": "connected" if bot else ("connecting" if want_dog else "none"),
         "busy": False,
         "fails": 0,
         "job": None,
+        "retry_at": 0.0,
     }
 
     def reconnect() -> None:
-        """The link dropped: close what is left, connect again (3 tries), keep the camera on."""
-        old = link["bot"]
+        """Connect (at start, or after the link dropped), one try; the camera and the models
+        keep running meanwhile. If it fails, try again in RETRY_S."""
+        old, first = link["bot"], link["state"] == "connecting"
+        link["bot"] = None
         try:
             if old is not None:
                 old.close(rest=False)
         except Exception:  # noqa: BLE001, S110 - the old link is gone anyway
             pass
-        for attempt in (1, 2, 3):
-            if stop.is_set():
-                break
-            link["state"] = f"link lost: reconnecting (try {attempt} of 3)"
-            print(f"{PROG}: {link['state']}", flush=True)
-            try:
-                link["bot"] = connect_robot(a)
-                link["state"], link["fails"], link["job"] = "connected", 0, None
-                print(f"{PROG}: reconnected", flush=True)
-                with st["lock"]:
-                    st["acted"], st["doing"] = None, "lying down (reconnected)"
-                break
-            except Exception as e:  # noqa: BLE001
-                link["state"] = f"reconnect failed: {e}"
-                stop.wait(2.0)
-        else:
-            link["state"] = "not connected: is the dog switched on? (restart rps-dog)"
+        link["state"] = "connecting" if first else "link lost: reconnecting"
+        print(f"{PROG}: {link['state']} to the dog", flush=True)
+        try:
+            link["bot"] = connect_robot(a)
+            link["state"], link["fails"], link["job"], link["pending"] = "connected", 0, None, None
+            print(f"{PROG}: dog connected", flush=True)
+            with st["lock"]:
+                st["acted"] = None  # act on what is shown now
+        except Exception as e:  # noqa: BLE001 - off, flat battery, out of range
+            link["state"] = (
+                f"not connected (is the dog switched on?), trying again in {RETRY_S:.0f} s"
+            )
+            link["retry_at"] = time.monotonic() + RETRY_S
+            print(f"{PROG}: cannot connect to the dog: {e}", flush=True)
         link["busy"] = False
+
+    learn = {"state": ""}
+    # The background picture for background subtraction. None until the first LEARN_FRAMES
+    # frames have been averaged (with --mock: the empty-scene test photos, as the recorded
+    # photos start with a hand).
+    bg: dict = {"x": None, "start": [], "prev": None, "still_since": None, "diff": None}
+    bg["state"], bg["warn"] = "taking the background from the first frames...", False
+    if a.mock:
+        Xb, yb = load(a.data / "test", BG_SIDE)
+        bg["x"], bg["state"] = Xb[yb == CLASSES.index("none")].mean(0), "from the test photos"
+
+    def track_background(x: np.ndarray, now: float) -> float | None:
+        """Compare frame ``x`` with the background and keep the background up to date;
+        returns mean |x - background|, or None while the background is being taken."""
+        with st["lock"]:
+            moved = None if bg["prev"] is None else float(np.abs(x - bg["prev"]).mean())
+            bg["prev"] = x
+            if bg["x"] is None:
+                bg["start"].append(x)
+                if len(bg["start"]) >= LEARN_FRAMES:
+                    bg["x"], bg["start"] = np.mean(bg["start"], 0), []
+                    bg["state"] = "taken at start (press Resample if a hand was in view)"
+                return None
+            d = float(np.abs(x - bg["x"]).mean())
+            still = moved is not None and moved < STILL_T
+            bg["diff"], bg["warn"] = d, False
+            if d < BG_UPDATE_T and still:
+                bg["x"] = (1 - BG_ALPHA) * bg["x"] + BG_ALPHA * x
+                bg["state"], bg["still_since"] = "following the empty scene", None
+            elif d >= a.gate_threshold:
+                bg["still_since"] = (bg["still_since"] or now) if still else None
+                if bg["still_since"] is not None and now - bg["still_since"] >= SCENE_HINT_S:
+                    bg["warn"] = True
+                    bg["state"] = (
+                        f"nothing has moved for {SCENE_HINT_S:.0f} s but the picture differs from "
+                        "the background: if no hand is in view, press Resample background"
+                    )
+                else:
+                    bg["state"] = "kept: hand in view"
+            else:
+                bg["state"], bg["still_since"] = "kept: something moved", None
+            return d
+
+    def learn_empty() -> None:
+        """Take the next LEARN_FRAMES camera frames as the new background, save them as
+        empty-scene photos, then retrain."""
+        nonlocal models, info
+        try:
+            learn["state"] = "taking the background (keep hands out of view)..."
+            out = live / "train" / "none"
+            out.mkdir(parents=True, exist_ok=True)
+            numbers = [int(q.stem) for q in out.glob("*.jpg") if q.stem.isdigit()]
+            nxt, got, seq0, frames = max(numbers, default=0) + 1, 0, feed.seq, []
+            end = time.monotonic() + 10
+            while got < LEARN_FRAMES and time.monotonic() < end and not stop.is_set():
+                seq1, jpeg = feed.wait(seq0, timeout=0.5)
+                if seq1 != seq0 and jpeg:
+                    seq0 = seq1
+                    (out / f"{nxt + got:03d}.jpg").write_bytes(jpeg)  # exactly as received
+                    frames.append(prep(jpeg, a.rotate, BG_SIDE)[0])
+                    got += 1
+            if got == 0:
+                learn["state"] = "no camera frames: nothing learned"
+                return
+            with st["lock"]:
+                bg["x"], bg["start"], bg["prev"] = np.mean(frames, 0), [], None
+                bg["still_since"], bg["warn"] = None, False
+                bg["state"] = f"resampled ({got} frames)"
+            if live / "train" not in folders:
+                folders.append(live / "train")
+            learn["state"] = f"retraining with {got} new empty-scene photos..."
+            built, about = train_all()
+            with st["lock"]:
+                models, info = built, about
+                st["votes"].clear()
+            total = len(list(out.glob("*.jpg")))
+            learn["state"] = (
+                f"background resampled; {got} empty-scene photos added ({total} in {live.name}), "
+                "models retrained"
+            )
+            print(f"{PROG}: {learn['state']}", flush=True)
+        except Exception as e:  # noqa: BLE001 - shown on the page
+            learn["state"] = f"could not learn: {e}"
 
     link_lock = threading.Lock()  # never taken while waiting for st["lock"]
 
@@ -403,10 +529,11 @@ def main(argv: list[str] | None = None) -> int:
         "move": None,
         "votes": deque(maxlen=AGREE_MAX),
         "agree": max(AGREE_MIN, min(AGREE_MAX, int(saved.get("agree", AGREE_DEFAULT)))),
+        "gate": saved.get("gate") is True,  # background subtraction: off unless switched on
         "raw": None,
         "confirm": None,
         "acted": None,
-        "doing": "lying down (connected)" if bot is not None else "no robot",
+        "doing": "lying down (connected)" if bot is not None else "-",
         "next_ok": 0.0,
         "next": None,  # what the dog does as soon as the current move ends
         "stopped": False,
@@ -415,7 +542,7 @@ def main(argv: list[str] | None = None) -> int:
 
     def remember() -> None:
         if not a.mock:
-            save_settings({"mode": st["mode"], "agree": st["agree"]})
+            save_settings({"mode": st["mode"], "agree": st["agree"], "gate": st["gate"]})
 
     def on_command(cmd: dict) -> dict:
         if cmd.get("action") == "mode" and cmd.get("mode") in modes:
@@ -424,6 +551,12 @@ def main(argv: list[str] | None = None) -> int:
                 st["votes"].clear()
             remember()
             return {"ok": True}
+        if cmd.get("action") == "gate" and isinstance(cmd.get("on"), bool):
+            with st["lock"]:
+                st["gate"] = cmd["on"]
+                st["votes"].clear()
+            remember()
+            return {"ok": True, "gate": st["gate"]}
         if cmd.get("action") == "agree":
             try:
                 n = int(cmd.get("n"))
@@ -449,6 +582,12 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     st["doing"], st["next"] = MANUAL_DOING[name], None
                 st["next_ok"] = time.monotonic() + BUTTON_PAUSE_S
+            return {"ok": True}
+        if cmd.get("action") == "learn_none":
+            if learn["state"].endswith("..."):
+                return {"ok": False, "error": "already learning"}
+            learn["state"] = "starting..."
+            threading.Thread(target=learn_empty, name="learn", daemon=True).start()
             return {"ok": True}
         if cmd.get("action") == "stop":
             with st["lock"]:
@@ -496,13 +635,23 @@ def main(argv: list[str] | None = None) -> int:
                     "move": st["move"],
                     "doing": st["doing"],
                     "next": st["next"],
-                    "flipped": _m.LAST_FLIPPED,
+                    "flipped": a.rotate == 180,  # show the video as the models see it
                     "stopped": st["stopped"],
                     "models": info,
                     "camera": feed.snapshot(),
-                    "robot": None
-                    if link["bot"] is None
-                    else f"{link['bot'].model} {link['bot'].version}",
+                    "robot": (
+                        f"{link['bot'].model} {link['bot'].version}"
+                        if link["bot"] is not None
+                        else (f"{a.ble or 'dog'}" if want_dog else None)
+                    ),
+                    "learn": learn["state"],
+                    "gate": st["gate"],
+                    "bg": {
+                        "diff": bg["diff"],
+                        "threshold": a.gate_threshold,
+                        "state": bg["state"],
+                        "warn": bg["warn"],
+                    },
                     "link": link["state"],
                     "ack": ack(),
                     "skills": [[k, label] for k, label, _ in MANUAL],
@@ -517,14 +666,10 @@ def main(argv: list[str] | None = None) -> int:
             if a.duration is not None and time.monotonic() - t0 >= a.duration:
                 break
             b = link["bot"]
-            if (
-                b is not None
-                and not link["busy"]
-                and (not link_ok(b) or link["fails"] >= FAILS_LOST)
-            ):
+            lost = b is not None and (not link_ok(b) or link["fails"] >= FAILS_LOST)
+            absent = b is None and want_dog and time.monotonic() >= link["retry_at"]
+            if not link["busy"] and (lost or absent):
                 link["busy"] = True
-                with st["lock"]:
-                    st["doing"] = "not reachable (link lost)"
                 threading.Thread(target=reconnect, name="reconnect", daemon=True).start()
             dispatch()  # a queued move goes out as soon as the dog has finished
             new, jpeg = feed.wait(seq, timeout=0.1)
@@ -532,10 +677,17 @@ def main(argv: list[str] | None = None) -> int:
                 seq = new
                 with st["lock"]:
                     model, side = models[st["mode"]]
+                    gate = st["gate"]
                 t = time.perf_counter()
-                pred = CLASSES[int(model.predict(prep(jpeg, a.rotate, side))[0])]
-                ms = (time.perf_counter() - t) * 1000
                 now = time.monotonic()
+                xb = prep(jpeg, a.rotate, BG_SIDE)
+                d = track_background(xb[0], now)  # kept up to date with the toggle off too
+                if gate and d is not None and d < a.gate_threshold:
+                    pred = "none"  # no hand in view: the model is not asked
+                else:
+                    x = xb if side == BG_SIDE else prep(jpeg, a.rotate, side)
+                    pred = CLASSES[int(model.predict(x)[0])]
+                ms = (time.perf_counter() - t) * 1000
                 with st["lock"]:
                     st["votes"].append(pred)
                     run = 0  # how many of the latest poses in a row equal this one
@@ -548,8 +700,7 @@ def main(argv: list[str] | None = None) -> int:
                     steady = run >= st["agree"]  # the last N are all the same
                     if steady:
                         st["pred"] = top  # the confirmed gesture
-                    linked = link["bot"] is None or (link["state"] == "connected")
-                    if steady and top != st["acted"] and now >= st["next_ok"] and linked:
+                    if steady and top != st["acted"] and now >= st["next_ok"]:
                         if not st["stopped"]:
                             skill = MOVES[top]  # at once: no pause after the last move
                             st["acted"] = top

@@ -60,8 +60,33 @@ is seen. The line below says whether the dog answered the last command. "The dog
 the Bluetooth board replied: it also does so when the battery is switched off and the servos do
 not move, so if nothing moves, long-press the battery button first.
 
-When the Bluetooth link drops (commands fail, or two in a row get no answer), the app reconnects
-by itself, up to 3 tries, while the camera keeps running; the robot line turns red meanwhile.
+The dog is optional: the demo runs the same with or without it. Without it (switched off, flat
+battery, out of range) the page says "The dog would be ..." and the app tries to reach it again
+every 30 s; when it comes on, it is used from then on. When the Bluetooth link drops (commands
+fail, or two in a row get no answer), the app reconnects the same way while the camera keeps
+running; the robot line is red meanwhile.
+
+## The background matters: background subtraction
+
+The models compare whole pictures, background included, so a new background or new light (a
+different room, the dog in view or not, lamps on) can look like a gesture: on 2026-12-05 an
+empty scene read as scissors. Two things on the page deal with it:
+
+- **Background subtraction** (toggle, off by default; remembered): the app keeps a picture of the
+  empty scene and compares every frame with it (mean difference, shown on the page). Below 0.12
+  (`--gate-threshold`) no hand is in view and the answer is "none" without asking the model;
+  above it the model decides as before. While the scene is empty and still, the background
+  follows it slowly (light changing); while a hand is in view it is kept. If the picture stays
+  still but different for 10 s, the page asks for a resample. The background is taken from the
+  first 2 s after start. Measured: never less accurate, and in a scene the models never saw
+  fly 39% → 62%, neural net 32% → 46%; the empty frames that read as scissors became "none"
+  ([docs/benchmark.md](docs/benchmark.md)).
+- **Resample background** (no hand in view): takes the next 16 frames as the background, saves
+  them as received to `~/Code/Drosophila/datasets/rps_grove_live/train/none` and retrains all
+  models with them (under a second). Press it whenever the scene changes. Delete that folder to
+  forget the photos.
+
+Keep the dog out of the camera's view: when it moves, the scene changes and looks like a hand.
 
 ## Lighting and orientation
 
@@ -70,9 +95,11 @@ by itself, up to 3 tries, while the camera keeps running; the robot line turns r
   Held-out test with photos 40% darker: without it fly 39% / neural net 26%, with it 66% / 82%.
 - The camera was turned upside down several times during capture (24 of 40 training photos
   per class one way, 16 the other). Every photo and live frame is turned to one orientation
-  (wrist at the bottom) by matching the empty-scene photos; the page shows the camera that way
-  up. Held-out test: fly 66% → 71%, neural net 82% → 86%. `rps_grove_upright` is the dataset
-  with every photo right side up (originals untouched in `rps_grove`).
+  (wrist at the bottom) by matching the empty-scene photos. Held-out test: fly 66% → 71%, neural
+  net 82% → 86%. `rps_grove_upright` is the dataset with every photo right side up (originals
+  untouched in `rps_grove`). With it (the default), live frames are used as the camera sends
+  them, in one fixed orientation: guessing it frame by frame flipped the picture whenever the
+  scene changed. If the camera is mounted the other way up, pass `--rotate 180`.
 - Evening light (2026-12-05): with the room dark and the window blinds no longer bright, both
   models read the empty scene as rock or scissors and the dog fired at random. 12 empty-scene
   frames from the live stream, saved to `rps_grove_session2/train/none`, fixed it: on 6 held-out

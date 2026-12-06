@@ -36,6 +36,12 @@ td, th { padding: 4px; border-bottom: 1px solid var(--outline-variant); text-ali
 .skills button:active { background: var(--primary); color: var(--on-primary); }
 .ack { font: 600 14px/1.4 var(--font-label); margin-top: 8px; min-height: 1.4em; }
 .next { text-align: center; font: 700 16px/1.4 var(--font-label); color: var(--amber-ink, #8a5a00); min-height: 1.4em; }
+.learn { width: 100%; min-height: 48px; margin-top: 10px; border-radius: var(--r-full); border: 2px solid var(--primary);
+  background: var(--surface); color: var(--primary); font: 700 15px/1.2 var(--font-label); letter-spacing: .08em; cursor: pointer; }
+.learn span { font-weight: 500; letter-spacing: 0; }
+.bgline { font: 600 13px/1.4 var(--font-label); margin: -10px 0 18px; min-height: 1.4em; }
+.bgline.warn { color: #b3261e; }
+.learnmsg { text-align: center; font: 600 13px/1.4 var(--font-label); min-height: 1.4em; margin-top: 4px; }
 .small { font-size: 12px; color: var(--ink-muted); margin-top: 6px; }
 </style></head><body><main>
 <div class="card"><h1>Rock paper scissors dog</h1><img class="cam" id="cam" alt="live camera">
@@ -43,15 +49,20 @@ td, th { padding: 4px; border-bottom: 1px solid var(--outline-variant); text-ali
 <div class="card">
   <div class="label">Model</div>
   <div class="toggle"><button id="m-fly">Fly brain</button><button id="m-conn" hidden>Fly brain<br>FlyWire wiring</button><button id="m-mlp">Standard neural net</button></div>
+  <div class="label">Background subtraction: empty scene unless a hand is in view</div>
+  <div class="toggle"><button id="g-off">Off</button><button id="g-on">On</button></div>
+  <div class="bgline" id="bgline">background: -</div>
   <div class="label">Same pose in a row before the dog moves</div>
   <div class="agree"><input type="range" id="agree" min="3" max="10" step="1" value="3"><b id="agreev">3 (0.4 s)</b></div>
   <div class="label">Prediction</div>
   <div class="pred"><div class="e" id="emoji">?</div><div class="w" id="pred">-</div></div>
-  <div class="doing" id="doingbox"><div class="l">The dog is</div><div class="d" id="doing">-</div></div>
+  <div class="doing" id="doingbox"><div class="l" id="doinglabel">The dog is</div><div class="d" id="doing">-</div></div>
   <div class="move" id="move">waiting for a gesture</div>
   <div class="next" id="next"></div>
   <div class="ms" id="ms">decision time: -</div>
   <button class="stop" id="stop">STOP</button>
+  <button class="learn" id="learn">Resample background <span>(no hand in view)</span></button>
+  <div class="learnmsg" id="learnmsg"></div>
   <div class="label" style="margin-top:18px">Dog commands</div>
   <div class="skills" id="skills"></div>
   <div class="ack" id="ack"></div>
@@ -70,6 +81,8 @@ const post = (b) => fetch("/api/command", { method: "POST", body: JSON.stringify
 $("m-fly").onclick = () => post({ action: "mode", mode: "fly" });
 $("m-mlp").onclick = () => post({ action: "mode", mode: "mlp" });
 $("m-conn").onclick = () => post({ action: "mode", mode: "conn" });
+$("g-off").onclick = () => post({ action: "gate", on: false });
+$("g-on").onclick = () => post({ action: "gate", on: true });
 const agreeText = (n) => `${n} (${(n / 8).toFixed(1)} s)`;  // the camera sends 8 frames a second
 let agreeBusy = 0, agreeTimer = null;  // while the slider is being moved, the server does not move it back
 function sendAgree() {  // says so on the page if the app does not get it within 2 s
@@ -83,6 +96,10 @@ $("agree").oninput = () => {
 };
 $("agree").onchange = () => { clearTimeout(agreeTimer); sendAgree(); agreeBusy = Date.now(); };
 $("stop").onclick = () => post({ action: "stop", toggle: true });
+$("learn").onclick = async () => {
+  const j = await (await post({ action: "learn_none" })).json();
+  if (!j.ok) $("learnmsg").textContent = j.error;
+};
 $("cam").onerror = () => setTimeout(() => { if (es) $("cam").src = "/camera.mjpg?t=" + Date.now(); }, 1000);
 // Chrome opens at most 6 connections to one site, and every open copy of this page holds 2
 // (camera video and live updates). With 3 copies open, clicks and the slider queued forever.
@@ -121,6 +138,16 @@ function onFrame(e) {
   $("m-conn").classList.toggle("on", f.mode === "conn"); $("m-conn").hidden = !(f.modes && f.modes.conn);
   $("emoji").textContent = f.emoji || "?"; $("pred").textContent = f.pred || "-";
   $("cam").classList.toggle("flip", !!f.flipped);  // show the camera right side up
+  const dogOn = f.link === "connected" || f.link === "none";
+  $("doinglabel").textContent = f.link === "none" ? "The dog would be" : (dogOn ? "The dog is" : "The dog would be (not connected)");
+  $("learnmsg").textContent = f.learn || "";
+  $("g-on").classList.toggle("on", !!f.gate); $("g-off").classList.toggle("on", !f.gate);
+  if (f.bg) {
+    const d = f.bg.diff == null ? "-" : f.bg.diff.toFixed(2);
+    $("bgline").textContent = `difference from background ${d} (hand above ${f.bg.threshold.toFixed(2)}) · ${f.bg.state}`;
+    $("bgline").classList.toggle("warn", !!f.bg.warn);
+  }
+  $("learn").disabled = !!(f.learn && f.learn.endsWith("..."));
   $("doing").textContent = f.doing || "-"; $("doingbox").classList.toggle("stopped", f.stopped);
   $("next").textContent = f.next && !f.stopped ? `next: ${f.next}, as soon as the current move ends` : "";
   $("move").textContent = f.stopped ? "stopped: press RESUME to play again" : (f.move ? "last command: " + f.move : "waiting for a gesture");

@@ -31,7 +31,11 @@ def norm_img(x: np.ndarray) -> np.ndarray:
 # and every live frame, is turned to one common orientation: the one whose 32x32 grey picture
 # matches ORIENT_REF better, upright or rotated 180 degrees.
 ORIENT_REF: np.ndarray | None = None
-LAST_FLIPPED = False  # was the last frame given to upright() turned? (the page flips its video)
+LAST_FLIPPED = False  # was the last photo given to upright() turned?
+# Turn each training photo to the reference orientation. Off when the photos are known to be
+# right side up (rps_grove_upright). Live camera frames are never turned automatically: the
+# camera does not move during the demo, and a per-frame guess flipped hands and dark frames.
+AUTO_ORIENT = True
 
 
 def _grey(im: Image.Image) -> np.ndarray:
@@ -76,7 +80,8 @@ def load(split_dir: Path, side: int | None = None):
     for ci, c in enumerate(CLASSES):
         for f in sorted((split_dir / c).glob("*.jpg")):
             with Image.open(f) as im:
-                small = upright(im.convert("RGB")).resize((side, side), Image.BILINEAR)
+                rgb = im.convert("RGB")
+                small = (upright(rgb) if AUTO_ORIENT else rgb).resize((side, side), Image.BILINEAR)
             X.append(norm_img(np.asarray(small, dtype=np.float32).ravel() / 255))
             y.append(ci)
     return np.array(X), np.array(y)
@@ -160,5 +165,5 @@ def prep(jpeg: bytes, rotate: int = 0, side: int | None = None) -> np.ndarray:
         rgb = im.convert("RGB")
         if rotate:
             rgb = rgb.rotate(rotate)
-        small = upright(rgb).resize((side or SIDE, side or SIDE), Image.BILINEAR)
+        small = rgb.resize((side or SIDE, side or SIDE), Image.BILINEAR)  # fixed orientation
     return norm_img(np.asarray(small, dtype=np.float32).ravel() / 255)[None, :]
