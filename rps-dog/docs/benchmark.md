@@ -1,5 +1,44 @@
 # Rock-paper-scissors: fly mushroom body vs standard neural net
 
+## Latest benchmark: the app's three models (2026-12-05)
+
+The three models exactly as the app builds them (`rps_dog.models`, `rps_dog.connectome`), with
+its per-photo normalisation and auto-orientation. Made by `app_benchmark.py` (raw numbers in
+`app_benchmark.json`). Chance = 25%.
+
+**Daylight, few photos.** N training photos per class drawn at random from
+`rps_grove_upright/train` (10 draws; 1 draw at 40), scored on all 80 test photos. Mean ± std.
+
+| Model | 1 | 3 | 5 | 10 | 40 photos per class | Training (40/class) | Decision per photo (batch of 80) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Fly brain (random wiring, 6000 Kenyon cells, 16x16) | 47% ± 6% | 57% ± 6% | 66% ± 6% | 71% ± 4% | 76% | 23 ms | 51 µs |
+| Fly brain (FlyWire wiring, 4750 Kenyon cells, 16x16) | 49% ± 8% | 60% ± 4% | 62% ± 4% | 65% ± 2% | 69% | 6 ms | 33 µs |
+| Standard neural net (MLP, 32x32) | 49% ± 7% | 57% ± 5% | 62% ± 5% | 68% ± 6% | 82% | 119 ms | 1 µs |
+
+**Evening light.** Trained on all 240 daylight photos plus the 160 evening training photos,
+scored on the 80 evening test photos (`rps_grove_session2/test`); mean ± std over 3 seeds.
+
+| Model | Accuracy | rock | paper | scissors | none |
+|---|---:|---:|---:|---:|---:|
+| Fly brain (random wiring, 6000 Kenyon cells, 16x16) | **77% ± 4%** | 42% | 95% | 72% | 100% |
+| Fly brain (FlyWire wiring, 4750 Kenyon cells, 16x16) | **60% ± 7%** | 25% | 45% | 72% | 100% |
+| Standard neural net (MLP, 32x32) | **83% ± 4%** | 83% | 80% | 75% | 93% |
+
+- With few photos the fly brains keep up with or beat the neural net: at 5 per class the
+  random-wiring fly brain scores 66% against 62%, at 10 per class 71% against 68%. The FlyWire
+  wiring is level with the best at 1 and 3 photos per class (49%, 60%). Their learning is one
+  pass with no backprop, and training takes milliseconds.
+- With 40 photos per class and in the evening test the neural net is best (82% and
+  83%), then the random-wiring fly brain (76%, 77%), then the FlyWire wiring (69%, 60%).
+- The differences at 1 to 10 photos per class are within a few points and the spread over
+  draws is 4 to 10 points, so treat them as level rather than as a ranking.
+
+```sh
+uv run python demos/rps-dog/docs/app_benchmark.py   # from flybrain/; FlyWire files needed
+```
+
+The sections below are the earlier measurements, kept for the record.
+
 ## Evening light: the app's models (2026-12-05)
 
 A second session of 240 photos (`datasets/rps_grove_session2`, 160 train, 80 test) was taken in

@@ -19,9 +19,17 @@ test; `--train-on train` for the 160 training photos only), plus the photos of
 `~/Code/Drosophila/datasets/rps_grove_session2` if it exists (240 photos in evening light;
 `--extra DIR` for other folders). The models were copied from `hackathon/rps_benchmark.py`.
 
-On 80 held-out photos in evening light: fly brain 81%, neural net 82% (with the first setups,
-2,000 cells and 16×16 for both: 71% and 55%; trained on daylight photos only: 36% and 46%).
-Details: [docs/benchmark.md](docs/benchmark.md), with the scripts that made the numbers.
+Latest benchmark (`docs/app_benchmark.py`, the three models as the app builds them):
+
+| Model | 5 photos/class | 40 photos/class | Evening light |
+|---|---:|---:|---:|
+| Fly brain (random wiring) | 66% | 76% | 77% |
+| Fly brain (FlyWire wiring) | 62% | 69% | 60% |
+| Standard neural net | 62% | 82% | 83% |
+
+With few photos the fly brains keep up with the neural net; with many photos it is best.
+Details and earlier measurements: [docs/benchmark.md](docs/benchmark.md), with the scripts
+that made the numbers.
 
 A third toggle, **Fly brain (FlyWire wiring)**, uses the real projection neuron -> Kenyon cell
 synapses of both mushroom bodies from FlyWire FAFB v783 (296 projection neurons, 4750

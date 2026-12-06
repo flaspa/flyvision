@@ -57,11 +57,11 @@ td, th { padding: 4px; border-bottom: 1px solid var(--outline-variant); text-ali
   <div class="ack" id="ack"></div>
   <div class="label" style="margin-top:18px">Trained at startup</div>
   <table id="trained"></table>
-  <div class="label" style="margin-top:14px">Benchmark: 80 held-out photos in evening light</div>
-  <table><tr><th>Model</th><th>Test accuracy</th><th>Training time</th></tr>
-    <tr><td>Fly brain (mushroom body)</td><td>81%</td><td>~40 ms</td></tr>
-    <tr><td>Fly brain, FlyWire wiring</td><td>60%</td><td>~20 ms</td></tr>
-    <tr><td>Standard neural net (MLP)</td><td>82%</td><td>~170 ms</td></tr></table>
+  <div class="label" style="margin-top:14px">Benchmark: accuracy on held-out photos</div>
+  <table><tr><th>Model</th><th>5 photos/class</th><th>40 photos/class</th><th>Evening</th></tr>
+    <tr><td>Fly brain (random wiring)</td><td>66%</td><td>76%</td><td>77%</td></tr>
+    <tr><td>Fly brain (FlyWire wiring)</td><td>62%</td><td>69%</td><td>60%</td></tr>
+    <tr><td>Standard neural net</td><td>62%</td><td>82%</td><td>83%</td></tr></table>
   <div class="small" id="robot"></div>
 </div></main>
 <script>
