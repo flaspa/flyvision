@@ -37,7 +37,7 @@ td, th { padding: 4px; border-bottom: 1px solid var(--outline-variant); text-ali
 .ack { font: 600 14px/1.4 var(--font-label); margin-top: 8px; min-height: 1.4em; }
 .small { font-size: 12px; color: var(--ink-muted); margin-top: 6px; }
 </style></head><body><main>
-<div class="card"><h1>Rock paper scissors dog</h1><img class="cam" src="/camera.mjpg" id="cam" alt="live camera">
+<div class="card"><h1>Rock paper scissors dog</h1><img class="cam" id="cam" alt="live camera">
   <div class="small" id="camstate">camera: -</div></div>
 <div class="card">
   <div class="label">Model</div>
@@ -68,16 +68,34 @@ $("m-fly").onclick = () => post({ action: "mode", mode: "fly" });
 $("m-mlp").onclick = () => post({ action: "mode", mode: "mlp" });
 const agreeText = (n) => `${n} (${(n / 8).toFixed(1)} s)`;  // the camera sends 8 frames a second
 let agreeBusy = 0, agreeTimer = null;  // while the slider is being moved, the server does not move it back
-const sendAgree = () => post({ action: "agree", n: Number($("agree").value) });
+function sendAgree() {  // says so on the page if the app does not get it within 2 s
+  let done = false;
+  const warn = setTimeout(() => { if (!done) $("agreev").textContent = "not saved: close other tabs of this page"; }, 2000);
+  post({ action: "agree", n: Number($("agree").value) }).then(() => { done = true; clearTimeout(warn); });
+}
 $("agree").oninput = () => {
   $("agreev").textContent = agreeText($("agree").value); agreeBusy = Date.now();
   clearTimeout(agreeTimer); agreeTimer = setTimeout(sendAgree, 150);
 };
 $("agree").onchange = () => { clearTimeout(agreeTimer); sendAgree(); agreeBusy = Date.now(); };
 $("stop").onclick = () => post({ action: "stop", toggle: true });
-$("cam").onerror = () => setTimeout(() => { $("cam").src = "/camera.mjpg?t=" + Date.now(); }, 1000);
-const es = new EventSource("/api/stream");
-es.onopen = () => { $("cam").src = "/camera.mjpg?t=" + Date.now(); };  // after a restart too
+$("cam").onerror = () => setTimeout(() => { if (es) $("cam").src = "/camera.mjpg?t=" + Date.now(); }, 1000);
+// Chrome opens at most 6 connections to one site, and every open copy of this page holds 2
+// (camera video and live updates). With 3 copies open, clicks and the slider queued forever.
+// So a page in a hidden tab lets go of both, and takes them back when shown again.
+let es = null;
+function connect() {
+  if (es) return;
+  es = new EventSource("/api/stream");
+  es.onopen = () => { $("cam").src = "/camera.mjpg?t=" + Date.now(); };  // after a restart too
+  es.onmessage = onFrame;
+}
+function disconnect() {
+  if (es) { es.close(); es = null; }
+  $("cam").removeAttribute("src");  // ends the video stream
+}
+document.addEventListener("visibilitychange", () => (document.hidden ? disconnect() : connect()));
+window.addEventListener("pagehide", disconnect);
 let skillsDrawn = false;
 function drawSkills(list) {
   $("skills").innerHTML = "";
@@ -92,7 +110,7 @@ function drawSkills(list) {
   }
   skillsDrawn = true;
 }
-es.onmessage = (e) => {
+function onFrame(e) {
   const f = JSON.parse(e.data);
   if (f.need && Date.now() - agreeBusy > 3000) { $("agree").value = f.need; $("agreev").textContent = agreeText(f.need); }
   $("m-fly").classList.toggle("on", f.mode === "fly"); $("m-mlp").classList.toggle("on", f.mode === "mlp");
@@ -111,5 +129,6 @@ es.onmessage = (e) => {
   if (f.ack !== undefined) { $("ack").textContent = f.ack ? "last command " + f.ack : "";
     $("ack").style.color = f.ack && f.ack.includes("no answer") ? "var(--coral)" : ""; }
   $("robot").style.fontWeight = f.link && f.link !== "connected" && f.link !== "none" ? "700" : "";
-};
+}
+connect();
 </script></body></html>
