@@ -3,10 +3,11 @@
 uv run rps-dog --mock --open                       # recorded test photos, simulated dog
 uv run flybrain-bittle ble-run -- uv run rps-dog --ble Bittle61 --address ADDR --open
 
-rock -> sit, paper -> str (stretch), scissors -> hi, no hand -> stand (up). A move is made when the
-same gesture wins 5 of the last 7 frames, at most every 4 s, and not again while the same
-gesture is still shown. The page toggles between the fly mushroom body and a standard neural
-net, both trained at startup on the 160 training photos.
+rock -> sit, paper -> str (stretch), scissors -> hi, no hand -> stand (up). A move is made as
+soon as the last N recognised poses are all the same gesture (N: a slider on the page, 3 to
+10), and not again while the same gesture is still shown. While the dog is busy (a trick
+cannot be interrupted), only the newest gesture is kept and done right after. The page toggles
+between the fly mushroom body and a standard neural net, both trained at startup.
 """
 
 from __future__ import annotations
@@ -39,7 +40,6 @@ if not DATA.is_dir():
 EXTRA = DATA.with_name("rps_grove_session2")  # photos in other light, trained on too
 MOVES = {"rock": "sit", "paper": "str", "scissors": "hi", "none": "up"}  # none: stand
 DOING = {"rock": "sitting", "paper": "stretching", "scissors": "saying hi", "none": "standing"}
-STAND_GAP_S = 1.5  # after standing up, a gesture may follow this soon
 EMOJI = {"rock": "✊", "paper": "✋", "scissors": "✌️", "none": "—"}
 # Smoothing: the last 3 predictions; a gesture counts when at least 2 of them agree.
 # A gesture counts only when the last N recognised poses are all the same; N is a slider on
@@ -64,7 +64,7 @@ def save_settings(values: dict) -> None:
         print(f"{PROG}: cannot save settings: {e}", file=sys.stderr)
 
 
-COOLDOWN_S = 4.0
+BUTTON_PAUSE_S = 4.0  # after a command button, gestures wait this long (the move is seen)
 MODES = {"fly": "Fly brain", "mlp": "Standard neural net"}
 # Each model with the setup that recognised gestures best in evening light (held-out photos,
 # 2026-12-05): the fly brain at 16x16 with 6000 Kenyon cells and a scaled readout (rock 35% ->
@@ -305,20 +305,50 @@ def main(argv: list[str] | None = None) -> int:
             link["state"] = "not connected: is the dog switched on? (restart rps-dog)"
         link["busy"] = False
 
-    def send(skill: str) -> bool:
-        b = link["bot"]
-        if b is None or link["busy"]:
-            return False
+    link_lock = threading.Lock()  # never taken while waiting for st["lock"]
+
+    def submit_now(skill: str) -> None:
         job = link["job"]
         if job is not None and job.done.is_set() and job.result is None:
             link["fails"] += 1  # the last command got no answer (or failed to send)
         elif job is not None and job.done.is_set():
             link["fails"] = 0
-        link["job"] = b.submit(
+        link["job"] = link["bot"].submit(
             P.encode_skill(skill), echo="k", timeout=15.0 if skill in TRICKS else 6.0
         )
         link["sent"] = skill
-        return True
+
+    def send(skill: str) -> str | None:
+        """'sent' now, or 'queued' while the dog is still busy with the last command: a trick
+        such as hi cannot be interrupted (the firmware reads the next command only when the
+        trick has finished; measured 2026-12-05: sit written 1 s into hi was read at 4.65 s).
+        Only the latest queued command is kept, so gestures shown meanwhile are skipped, and
+        it is sent the moment the dog has finished. None: no dog, or reconnecting."""
+        with link_lock:
+            if link["bot"] is None or link["busy"]:
+                return None
+            job = link["job"]
+            if job is not None and not job.done.is_set():
+                link["pending"] = skill
+                return "queued"
+            link["pending"] = None
+            submit_now(skill)
+            return "sent"
+
+    def dispatch() -> None:
+        """Send the queued command once the dog has finished the last one."""
+        with link_lock:
+            skill, job = link.get("pending"), link["job"]
+            if not skill or link["bot"] is None or link["busy"]:
+                return
+            if job is not None and not job.done.is_set():
+                return
+            link["pending"] = None
+            submit_now(skill)
+        with st["lock"]:
+            if st["next"]:
+                st["doing"] = st["next"]
+            st["next"] = None
 
     def ack() -> str | None:
         job = link["job"]
@@ -343,6 +373,7 @@ def main(argv: list[str] | None = None) -> int:
         "acted": None,
         "doing": "lying down (connected)" if bot is not None else "no robot",
         "next_ok": 0.0,
+        "next": None,  # what the dog does as soon as the current move ends
         "stopped": False,
         "lock": threading.Lock(),
     }
@@ -373,11 +404,16 @@ def main(argv: list[str] | None = None) -> int:
                 return {"ok": False, "error": "no robot connected"}
             if link["busy"]:
                 return {"ok": False, "error": "reconnecting to the dog"}
-            if not send(name):
+            r = send(name)
+            if not r:
                 return {"ok": False, "error": "could not send"}
             with st["lock"]:  # gestures wait a moment, so the button's move is seen
-                st["move"], st["doing"] = f"button → {name}", MANUAL_DOING[name]
-                st["next_ok"] = time.monotonic() + COOLDOWN_S
+                st["move"] = f"button → {name}"
+                if r == "queued":
+                    st["next"] = MANUAL_DOING[name]
+                else:
+                    st["doing"], st["next"] = MANUAL_DOING[name], None
+                st["next_ok"] = time.monotonic() + BUTTON_PAUSE_S
             return {"ok": True}
         if cmd.get("action") == "stop":
             with st["lock"]:
@@ -385,8 +421,9 @@ def main(argv: list[str] | None = None) -> int:
                 st["move"] = "rest (stopped)" if st["stopped"] else None
                 st["doing"] = "resting (stopped)" if st["stopped"] else st["doing"]
                 st["acted"] = None  # on resume: act on what is shown now
+                st["next"] = None
             if link["bot"] is not None and st["stopped"]:
-                send("rest")
+                send("rest")  # replaces any queued move
             return {"ok": True, "stopped": st["stopped"]}
         return {"ok": False, "error": "unknown action"}
 
@@ -423,6 +460,7 @@ def main(argv: list[str] | None = None) -> int:
                     "ms": st["ms"],
                     "move": st["move"],
                     "doing": st["doing"],
+                    "next": st["next"],
                     "flipped": _m.LAST_FLIPPED,
                     "stopped": st["stopped"],
                     "models": info,
@@ -453,7 +491,8 @@ def main(argv: list[str] | None = None) -> int:
                 with st["lock"]:
                     st["doing"] = "not reachable (link lost)"
                 threading.Thread(target=reconnect, name="reconnect", daemon=True).start()
-            new, jpeg = feed.wait(seq, timeout=0.25)
+            dispatch()  # a queued move goes out as soon as the dog has finished
+            new, jpeg = feed.wait(seq, timeout=0.1)
             if new != seq and jpeg:
                 seq = new
                 with st["lock"]:
@@ -477,12 +516,13 @@ def main(argv: list[str] | None = None) -> int:
                     linked = link["bot"] is None or (link["state"] == "connected")
                     if steady and top != st["acted"] and now >= st["next_ok"] and linked:
                         if not st["stopped"]:
-                            skill = MOVES[top]
-                            gap = STAND_GAP_S if top == "none" else COOLDOWN_S
-                            st["acted"], st["next_ok"] = top, now + gap
+                            skill = MOVES[top]  # at once: no pause after the last move
+                            st["acted"] = top
                             st["move"] = f"{top} → {skill}"
-                            st["doing"] = DOING[top]
-                            send(skill)
+                            if send(skill) == "queued":  # the dog is still busy (a trick)
+                                st["next"] = DOING[top]
+                            else:
+                                st["doing"], st["next"] = DOING[top], None
             publish()
     except Exception as e:  # noqa: BLE001 - the dog must still rest
         status.failed(f"error: {e}")

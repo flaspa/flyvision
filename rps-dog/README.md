@@ -3,7 +3,11 @@
 Show rock, paper or scissors to the Grove Vision AI V2 camera; the app recognises the gesture
 and the Bittle answers: rock → `sit`, paper → `str` (stretch), scissors → `hi`, no hand →
 it stands (`up`). The page says in big letters what the dog is doing. A move is made when the last N recognised poses are all the same gesture (N: the slider on
-the page, 3 to 10, default 3; about 0.4 to 1.2 s at 8 frames a second), at most every 4 s, and not again while the same gesture is still shown. **STOP** lays the dog down and
+the page, 3 to 10, default 3; about 0.4 to 1.2 s at 8 frames a second), at once (no pause after the last move), and not
+again while the same gesture is still shown. A trick cannot be interrupted: the firmware reads
+the next command only when "hi" (about 4.7 s) has finished; sit, stretch and stand take under
+1 s. While the dog is busy, only the newest gesture is kept, shown as "next" on the page, and
+done the moment the dog has finished (gestures shown in between are skipped). **STOP** lays the dog down and
 pauses moves (press again to resume). The dog always rests on exit.
 
 A toggle switches the classifier between the **fly brain** (a mushroom body: sparse random

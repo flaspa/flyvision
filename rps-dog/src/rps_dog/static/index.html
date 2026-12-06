@@ -35,6 +35,7 @@ td, th { padding: 4px; border-bottom: 1px solid var(--outline-variant); text-ali
   color: var(--primary); font: 600 14px/1.2 var(--font-label); cursor: pointer; }
 .skills button:active { background: var(--primary); color: var(--on-primary); }
 .ack { font: 600 14px/1.4 var(--font-label); margin-top: 8px; min-height: 1.4em; }
+.next { text-align: center; font: 700 16px/1.4 var(--font-label); color: var(--amber-ink, #8a5a00); min-height: 1.4em; }
 .small { font-size: 12px; color: var(--ink-muted); margin-top: 6px; }
 </style></head><body><main>
 <div class="card"><h1>Rock paper scissors dog</h1><img class="cam" id="cam" alt="live camera">
@@ -48,6 +49,7 @@ td, th { padding: 4px; border-bottom: 1px solid var(--outline-variant); text-ali
   <div class="pred"><div class="e" id="emoji">?</div><div class="w" id="pred">-</div></div>
   <div class="doing" id="doingbox"><div class="l">The dog is</div><div class="d" id="doing">-</div></div>
   <div class="move" id="move">waiting for a gesture</div>
+  <div class="next" id="next"></div>
   <div class="ms" id="ms">decision time: -</div>
   <button class="stop" id="stop">STOP</button>
   <div class="label" style="margin-top:18px">Dog commands</div>
@@ -117,6 +119,7 @@ function onFrame(e) {
   $("emoji").textContent = f.emoji || "?"; $("pred").textContent = f.pred || "-";
   $("cam").classList.toggle("flip", !!f.flipped);  // show the camera right side up
   $("doing").textContent = f.doing || "-"; $("doingbox").classList.toggle("stopped", f.stopped);
+  $("next").textContent = f.next && !f.stopped ? `next: ${f.next}, as soon as the current move ends` : "";
   $("move").textContent = f.stopped ? "stopped: press RESUME to play again" : (f.move ? "last command: " + f.move : "waiting for a gesture");
   $("ms").textContent = f.ms == null ? "decision time: -" : `decision time: ${f.ms.toFixed(2)} ms (${f.modes[f.mode]})`;
   $("stop").textContent = f.stopped ? "RESUME" : "STOP"; $("stop").classList.toggle("on", f.stopped);
