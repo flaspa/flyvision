@@ -14,6 +14,9 @@ h1 { font: 600 1.5rem/1.2 var(--font-headline); margin: 0 0 12px; }
 .toggle button { flex: 1; min-height: 48px; font: 700 14px/1 var(--font-label); letter-spacing: .08em; text-transform: uppercase;
   border: 2px solid var(--primary); background: var(--surface); color: var(--primary); cursor: pointer; }
 .toggle button:first-child { border-radius: var(--r-full) 0 0 var(--r-full); } .toggle button:last-child { border-radius: 0 var(--r-full) var(--r-full) 0; }
+.agree { display: flex; align-items: center; gap: 12px; margin: -6px 0 18px; font: 600 14px/1.3 var(--font-label); }
+.agree input { flex: 1; accent-color: var(--primary); }
+.agree b { min-width: 7.5em; text-align: right; }
 .toggle button.on { background: var(--primary); color: var(--on-primary); }
 .pred { text-align: center; padding: 10px 0; } .pred .e { font-size: 96px; line-height: 1.1; }
 .pred .w { font: 700 44px/1.1 var(--font-label); letter-spacing: .1em; text-transform: uppercase; }
@@ -39,6 +42,8 @@ td, th { padding: 4px; border-bottom: 1px solid var(--outline-variant); text-ali
 <div class="card">
   <div class="label">Model</div>
   <div class="toggle"><button id="m-fly">Fly brain</button><button id="m-mlp">Standard neural net</button></div>
+  <div class="label">Same pose in a row before the dog moves</div>
+  <div class="agree"><input type="range" id="agree" min="3" max="10" step="1" value="3"><b id="agreev">3 (0.4 s)</b></div>
   <div class="label">Prediction</div>
   <div class="pred"><div class="e" id="emoji">?</div><div class="w" id="pred">-</div></div>
   <div class="doing" id="doingbox"><div class="l">The dog is</div><div class="d" id="doing">-</div></div>
@@ -50,10 +55,10 @@ td, th { padding: 4px; border-bottom: 1px solid var(--outline-variant); text-ali
   <div class="ack" id="ack"></div>
   <div class="label" style="margin-top:18px">Trained at startup</div>
   <table id="trained"></table>
-  <div class="label" style="margin-top:14px">Benchmark (40 photos per class, 80 test photos, as the app sees them)</div>
+  <div class="label" style="margin-top:14px">Benchmark: 80 held-out photos in evening light</div>
   <table><tr><th>Model</th><th>Test accuracy</th><th>Training time</th></tr>
-    <tr><td>Fly brain (mushroom body)</td><td>71%</td><td>~4 ms</td></tr>
-    <tr><td>Standard neural net (MLP)</td><td>86%</td><td>~49 ms</td></tr></table>
+    <tr><td>Fly brain (mushroom body)</td><td>81%</td><td>~40 ms</td></tr>
+    <tr><td>Standard neural net (MLP)</td><td>82%</td><td>~170 ms</td></tr></table>
   <div class="small" id="robot"></div>
 </div></main>
 <script>
@@ -61,6 +66,14 @@ const $ = (id) => document.getElementById(id);
 const post = (b) => fetch("/api/command", { method: "POST", body: JSON.stringify(b) });
 $("m-fly").onclick = () => post({ action: "mode", mode: "fly" });
 $("m-mlp").onclick = () => post({ action: "mode", mode: "mlp" });
+const agreeText = (n) => `${n} (${(n / 8).toFixed(1)} s)`;  // the camera sends 8 frames a second
+let agreeBusy = 0, agreeTimer = null;  // while the slider is being moved, the server does not move it back
+const sendAgree = () => post({ action: "agree", n: Number($("agree").value) });
+$("agree").oninput = () => {
+  $("agreev").textContent = agreeText($("agree").value); agreeBusy = Date.now();
+  clearTimeout(agreeTimer); agreeTimer = setTimeout(sendAgree, 150);
+};
+$("agree").onchange = () => { clearTimeout(agreeTimer); sendAgree(); agreeBusy = Date.now(); };
 $("stop").onclick = () => post({ action: "stop", toggle: true });
 $("cam").onerror = () => setTimeout(() => { $("cam").src = "/camera.mjpg?t=" + Date.now(); }, 1000);
 const es = new EventSource("/api/stream");
@@ -81,6 +94,7 @@ function drawSkills(list) {
 }
 es.onmessage = (e) => {
   const f = JSON.parse(e.data);
+  if (f.need && Date.now() - agreeBusy > 3000) { $("agree").value = f.need; $("agreev").textContent = agreeText(f.need); }
   $("m-fly").classList.toggle("on", f.mode === "fly"); $("m-mlp").classList.toggle("on", f.mode === "mlp");
   $("emoji").textContent = f.emoji || "?"; $("pred").textContent = f.pred || "-";
   $("cam").classList.toggle("flip", !!f.flipped);  // show the camera right side up
@@ -89,7 +103,7 @@ es.onmessage = (e) => {
   $("ms").textContent = f.ms == null ? "decision time: -" : `decision time: ${f.ms.toFixed(2)} ms (${f.modes[f.mode]})`;
   $("stop").textContent = f.stopped ? "RESUME" : "STOP"; $("stop").classList.toggle("on", f.stopped);
   $("trained").innerHTML = "<tr><th>Model</th><th>Photos</th><th>Training time</th></tr>" +
-    Object.values(f.models).map((m) => `<tr><td>${m.name}</td><td>${m.photos}</td><td>${m.train_ms} ms</td></tr>`).join("");
+    Object.values(f.models).map((m) => `<tr><td>${m.name}${m.setup ? `<br><span class="small">${m.setup}</span>` : ""}</td><td>${m.photos}</td><td>${m.train_ms} ms</td></tr>`).join("");
   const c = f.camera; $("camstate").textContent = `camera: ${c.state}` + (c.fps ? ` · ${c.fps.toFixed(1)} fps` : "") + (c.detail ? ` · ${c.detail}` : "");
   $("robot").textContent = (f.robot ? "robot: " + f.robot : "robot: none (--no-robot)") + (f.link && f.link !== "none" ? " · " + f.link : "");
   $("robot").style.color = f.link && f.link !== "connected" && f.link !== "none" ? "var(--coral)" : "";

@@ -70,19 +70,23 @@ def upright(im: Image.Image) -> Image.Image:
     return flipped if LAST_FLIPPED else im
 
 
-def load(split_dir: Path):
+def load(split_dir: Path, side: int | None = None):
+    side = side or SIDE
     X, y = [], []
     for ci, c in enumerate(CLASSES):
         for f in sorted((split_dir / c).glob("*.jpg")):
             with Image.open(f) as im:
-                small = upright(im.convert("RGB")).resize((SIDE, SIDE), Image.BILINEAR)
+                small = upright(im.convert("RGB")).resize((side, side), Image.BILINEAR)
             X.append(norm_img(np.asarray(small, dtype=np.float32).ravel() / 255))
             y.append(ci)
     return np.array(X), np.array(y)
 
 
 class MushroomBody:
-    def __init__(self, n_in, n_kc=2000, claws=7, active=0.05, seed=0):
+    def __init__(self, n_in, n_kc=2000, claws=7, active=0.05, seed=0, unit=False):
+        # unit: scale each class's stored Kenyon-cell pattern to the same length, so a gesture
+        # whose photos light up more cells (paper) does not win by default
+        self.unit = unit
         rng = np.random.default_rng(seed)
         self.W = np.zeros((n_in, n_kc), dtype=np.float32)
         if claws is None:  # dense control
@@ -107,7 +111,8 @@ class MushroomBody:
         return self
 
     def predict(self, X):
-        return (self.code(X).astype(np.float32) @ self.M.T).argmax(1)
+        M = self.M / np.linalg.norm(self.M, axis=1, keepdims=True) if self.unit else self.M
+        return (self.code(X).astype(np.float32) @ M.T).argmax(1)
 
 
 class MLP:
@@ -148,12 +153,12 @@ class MLP:
         return self._fwd((X - self.mu) / self.sd)[1].argmax(1)
 
 
-def prep(jpeg: bytes, rotate: int = 0) -> np.ndarray:
+def prep(jpeg: bytes, rotate: int = 0, side: int | None = None) -> np.ndarray:
     """One camera JPEG -> the same 768-value input as ``load`` (1 x 768). ``rotate``: degrees
     counter-clockwise, for a camera mounted differently from when the photos were taken."""
     with Image.open(io.BytesIO(jpeg)) as im:
         rgb = im.convert("RGB")
         if rotate:
             rgb = rgb.rotate(rotate)
-        small = upright(rgb).resize((SIDE, SIDE), Image.BILINEAR)
+        small = upright(rgb).resize((side or SIDE, side or SIDE), Image.BILINEAR)
     return norm_img(np.asarray(small, dtype=np.float32).ravel() / 255)[None, :]

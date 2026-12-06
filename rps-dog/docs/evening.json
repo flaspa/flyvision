@@ -1,0 +1,54 @@
+[
+  {
+    "setup": "Fly brain, first setup (16x16, 2000 Kenyon cells)",
+    "daylight_only": 0.3,
+    "with_evening": 0.7125,
+    "per_class": {
+      "rock": 0.35,
+      "paper": 0.95,
+      "scissors": 0.55,
+      "none": 1.0
+    },
+    "train_ms": 25.840917020104825,
+    "photos": 400
+  },
+  {
+    "setup": "Fly brain, the app (16x16, 6000 Kenyon cells, scaled readout)",
+    "daylight_only": 0.3625,
+    "with_evening": 0.8125,
+    "per_class": {
+      "rock": 0.65,
+      "paper": 0.95,
+      "scissors": 0.65,
+      "none": 1.0
+    },
+    "train_ms": 36.69920898391865,
+    "photos": 400
+  },
+  {
+    "setup": "Standard neural net, first setup (16x16)",
+    "daylight_only": 0.2625,
+    "with_evening": 0.55,
+    "per_class": {
+      "rock": 0.9,
+      "paper": 0.6,
+      "scissors": 0.5,
+      "none": 0.2
+    },
+    "train_ms": 60.50158297875896,
+    "photos": 400
+  },
+  {
+    "setup": "Standard neural net, the app (32x32)",
+    "daylight_only": 0.4625,
+    "with_evening": 0.825,
+    "per_class": {
+      "rock": 0.9,
+      "paper": 0.85,
+      "scissors": 0.55,
+      "none": 1.0
+    },
+    "train_ms": 168.3692499937024,
+    "photos": 400
+  }
+]

@@ -12,12 +12,13 @@ net, both trained at startup on the 160 training photos.
 from __future__ import annotations
 
 import argparse
+import json
 import signal
 import sys
 import threading
 import time
 import webbrowser
-from collections import Counter, deque
+from collections import deque
 from importlib import resources
 from pathlib import Path
 
@@ -41,10 +42,37 @@ DOING = {"rock": "sitting", "paper": "stretching", "scissors": "saying hi", "non
 STAND_GAP_S = 1.5  # after standing up, a gesture may follow this soon
 EMOJI = {"rock": "✊", "paper": "✋", "scissors": "✌️", "none": "—"}
 # Smoothing: the last 3 predictions; a gesture counts when at least 2 of them agree.
-VOTE_WINDOW = 3
-VOTE_NEED = 2
+# A gesture counts only when the last N recognised poses are all the same; N is a slider on
+# the page (3 to 10; at 8 frames a second, 3 is about 0.4 s and 10 about 1.2 s).
+AGREE_MIN, AGREE_MAX, AGREE_DEFAULT = 3, 10, 3
+# The slider and the model toggle are remembered between runs (not with --mock).
+SETTINGS = Path("~/.config/rps-dog/settings.json").expanduser()
+
+
+def load_settings() -> dict:
+    try:
+        return json.loads(SETTINGS.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(values: dict) -> None:
+    try:
+        SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+        SETTINGS.write_text(json.dumps(values))
+    except OSError as e:
+        print(f"{PROG}: cannot save settings: {e}", file=sys.stderr)
+
+
 COOLDOWN_S = 4.0
 MODES = {"fly": "Fly brain", "mlp": "Standard neural net"}
+# Each model with the setup that recognised gestures best in evening light (held-out photos,
+# 2026-12-05): the fly brain at 16x16 with 6000 Kenyon cells and a scaled readout (rock 35% ->
+# 65%, all 71% -> 81%); the neural net on a sharper 32x32 picture (55% -> 82%, empty scene 100%).
+SETUP = {
+    "fly": (16, lambda n: MushroomBody(n, n_kc=6000, unit=True), "16x16, 6000 Kenyon cells"),
+    "mlp": (32, lambda n: MLP(n), "32x32, 64 hidden units"),
+}
 TRICKS = {"hi", "pee"}  # acknowledged by the firmware only when finished, several seconds later
 # Buttons on the page: the firmware's built-in postures and tricks (no gaits: they walk off).
 MANUAL = [
@@ -183,26 +211,31 @@ def main(argv: list[str] | None = None) -> int:
     _m.NORMALIZE = not a.no_normalize
     turned = _m.fit_orientation(a.data)  # photos and live frames to one orientation
     print(f"{PROG}: auto-orientation on ({turned} empty-scene photos were upside down)", flush=True)
-    X, y = load(train_dir)
+    folders = [train_dir]
     if a.train_on == "all" and (a.data / "test").is_dir():  # every photo: train + test
-        Xt, yt = load(a.data / "test")
-        X, y = np.concatenate([X, Xt]), np.concatenate([y, yt])
+        folders.append(a.data / "test")
     extras = a.extra if a.extra is not None else ([EXTRA] if EXTRA.is_dir() and not a.mock else [])
     for folder in extras:  # e.g. the same scene in evening light
-        for split in ("train", "test"):
-            if (folder / split).is_dir():
-                Xe, ye = load(folder / split)
-                if len(Xe):
-                    X, y = np.concatenate([X, Xe]), np.concatenate([y, ye])
-                    print(f"{PROG}: + {len(Xe)} photos from {folder.name}/{split}", flush=True)
+        folders += [folder / s for s in ("train", "test") if (folder / s).is_dir()]
+
+    def gather(side: int):
+        parts = [load(f, side) for f in folders]
+        parts = [p for p in parts if len(p[0])]
+        return np.concatenate([p[0] for p in parts]), np.concatenate([p[1] for p in parts])
+
+    for f in folders[1:]:
+        if f.parent != a.data:
+            print(f"{PROG}: + photos from {f.parent.name}/{f.name}", flush=True)
     models, info = {}, {}
-    for key, cls in (("fly", MushroomBody), ("mlp", MLP)):
+    for key, (side, make, what) in SETUP.items():
+        X, y = gather(side)
         t = time.perf_counter()
-        models[key] = cls(X.shape[1]).fit(X, y)
+        models[key] = (make(X.shape[1]).fit(X, y), side)
         info[key] = {
             "name": MODES[key],
             "train_ms": round((time.perf_counter() - t) * 1000, 1),
             "photos": len(X),
+            "setup": what,
         }
     print(
         f"{PROG}: trained on {len(X)} photos: "
@@ -297,12 +330,14 @@ def main(argv: list[str] | None = None) -> int:
             return f"{link.get('sent')}: no answer from the dog"
         return f"{link.get('sent')}: done (the dog answered)"
 
+    saved = {} if a.mock else load_settings()
     st = {
-        "mode": "fly",
+        "mode": saved.get("mode") if saved.get("mode") in MODES else "fly",
         "pred": None,
         "ms": None,
         "move": None,
-        "votes": deque(maxlen=VOTE_WINDOW),
+        "votes": deque(maxlen=AGREE_MAX),
+        "agree": max(AGREE_MIN, min(AGREE_MAX, int(saved.get("agree", AGREE_DEFAULT)))),
         "raw": None,
         "confirm": None,
         "acted": None,
@@ -312,12 +347,26 @@ def main(argv: list[str] | None = None) -> int:
         "lock": threading.Lock(),
     }
 
+    def remember() -> None:
+        if not a.mock:
+            save_settings({"mode": st["mode"], "agree": st["agree"]})
+
     def on_command(cmd: dict) -> dict:
         if cmd.get("action") == "mode" and cmd.get("mode") in MODES:
             with st["lock"]:
                 st["mode"] = cmd["mode"]
                 st["votes"].clear()
+            remember()
             return {"ok": True}
+        if cmd.get("action") == "agree":
+            try:
+                n = int(cmd.get("n"))
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "n must be a number"}
+            with st["lock"]:
+                st["agree"] = max(AGREE_MIN, min(AGREE_MAX, n))
+            remember()
+            return {"ok": True, "agree": st["agree"]}
         if cmd.get("action") == "skill" and cmd.get("skill") in MANUAL_DOING:
             name = cmd["skill"]
             if link["bot"] is None:
@@ -369,7 +418,8 @@ def main(argv: list[str] | None = None) -> int:
                     "emoji": EMOJI.get(st["pred"], ""),
                     "raw": st["raw"],
                     "confirm": st["confirm"],
-                    "need": VOTE_NEED,
+                    "need": st["agree"],
+                    "agree_range": [AGREE_MIN, AGREE_MAX],
                     "ms": st["ms"],
                     "move": st["move"],
                     "doing": st["doing"],
@@ -407,16 +457,21 @@ def main(argv: list[str] | None = None) -> int:
             if new != seq and jpeg:
                 seq = new
                 with st["lock"]:
-                    model = models[st["mode"]]
+                    model, side = models[st["mode"]]
                 t = time.perf_counter()
-                pred = CLASSES[int(model.predict(prep(jpeg, a.rotate))[0])]
+                pred = CLASSES[int(model.predict(prep(jpeg, a.rotate, side))[0])]
                 ms = (time.perf_counter() - t) * 1000
                 now = time.monotonic()
                 with st["lock"]:
                     st["votes"].append(pred)
-                    top, n = Counter(st["votes"]).most_common(1)[0]
-                    st["raw"], st["ms"], st["confirm"] = pred, round(ms, 2), [top, n]
-                    steady = n >= VOTE_NEED
+                    run = 0  # how many of the latest poses in a row equal this one
+                    for v in reversed(st["votes"]):
+                        if v != pred:
+                            break
+                        run += 1
+                    top = pred
+                    st["raw"], st["ms"], st["confirm"] = pred, round(ms, 2), [top, run]
+                    steady = run >= st["agree"]  # the last N are all the same
                     if steady:
                         st["pred"] = top  # the confirmed gesture
                     linked = link["bot"] is None or (link["state"] == "connected")

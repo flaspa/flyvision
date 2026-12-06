@@ -1,11 +1,38 @@
 # Rock-paper-scissors: fly mushroom body vs standard neural net
 
+## Evening light: the app's models (2026-12-05)
+
+A second session of 240 photos (`datasets/rps_grove_session2`, 160 train, 80 test) was taken in
+the evening: room dark, window blinds no longer bright. Trained on the first session's 240
+photos plus the 160 evening training photos, scored on the 80 evening test photos (never
+trained on). Made by `evening_eval.py` with the app's own code (raw numbers in `evening.json`).
+
+| Model | Trained on daylight photos only | + evening photos | rock | paper | scissors | none |
+|---|---:|---:|---:|---:|---:|---:|
+| Fly brain, first setup (16x16, 2000 Kenyon cells) | 30% | **71%** | 35% | 95% | 55% | 100% |
+| Fly brain, the app (16x16, 6000 Kenyon cells, scaled readout) | 36% | **81%** | 65% | 95% | 65% | 100% |
+| Standard neural net, first setup (16x16) | 26% | **55%** | 90% | 60% | 50% | 20% |
+| Standard neural net, the app (32x32) | 46% | **82%** | 90% | 85% | 55% | 100% |
+
+- Trained on daylight photos only, every setup scores 26% to 46% in the dark room (chance is
+  25%): the empty scene was read as rock or scissors, and the dog moved at random.
+- The fly brain's change: 6,000 Kenyon cells instead of 2,000, and each gesture's stored
+  Kenyon-cell pattern scaled to the same length, so the gesture whose photos light up the most
+  cells (paper) no longer wins by default. Rock: 35% -> 65%.
+- The neural net's change: a 32x32 picture instead of 16x16. The empty scene: 20% -> 100%.
+
+```sh
+uv run python demos/rps-dog/docs/evening_eval.py   # from flybrain/
+```
+
+## Daylight: the first benchmark, model setups as first copied
+
 Data: `datasets/rps_grove_upright` (the 240 photos of `rps_grove`, all turned right side up;
 160 train, 80 test; 4 classes: rock, paper, scissors, none). Chance = 25%. Run 2026-12-05.
 Accuracy on all 80 test photos (never trained on); mean ± std over 10 random draws of the
 training photos (1 draw at 40 per class). Times on this laptop.
 
-## As the app sees the photos: right side up, per-photo normalisation
+### Right side up, per-photo normalisation
 
 | Model | Photos per class | Test accuracy | Training time | Model size |
 |---|---:|---:|---:|---:|
@@ -30,7 +57,7 @@ training photos (1 draw at 40 per class). Times on this laptop.
 | Nearest neighbour (pixels) | 10 | 73% ± 6% | 0.0 ms | 30 KB |
 | Nearest neighbour (pixels) | 40 | 76% ± 0% | 0.0 ms | 120 KB |
 
-## What each step changed (40 photos per class)
+### What each step changed (40 photos per class)
 
 | Model | Original photos, raw (first benchmark) | Right side up | Right side up + normalisation (the app) |
 |---|---:|---:|---:|

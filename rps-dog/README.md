@@ -2,17 +2,24 @@
 
 Show rock, paper or scissors to the Grove Vision AI V2 camera; the app recognises the gesture
 and the Bittle answers: rock → `sit`, paper → `str` (stretch), scissors → `hi`, no hand →
-it stands (`up`). The page says in big letters what the dog is doing. A move is made when the same gesture wins 2 of the last 3 frames, at most every 4 s, and not again while the same gesture is still shown. **STOP** lays the dog down and
+it stands (`up`). The page says in big letters what the dog is doing. A move is made when the last N recognised poses are all the same gesture (N: the slider on
+the page, 3 to 10, default 3; about 0.4 to 1.2 s at 8 frames a second), at most every 4 s, and not again while the same gesture is still shown. **STOP** lays the dog down and
 pauses moves (press again to resume). The dog always rests on exit.
 
 A toggle switches the classifier between the **fly brain** (a mushroom body: sparse random
-expansion to 2,000 Kenyon cells, 5% active) and a **standard neural net** (MLP, backprop).
-Both are trained at startup on all 240 photos of `~/Code/Drosophila/datasets/rps_grove_upright`
-(the right-side-up copy of `rps_grove`; train + test, 16×16 RGB; `--train-on train` for the 160 training photos only), copied from `hackathon/rps_benchmark.py`. If `~/Code/Drosophila/datasets/rps_grove_session2` exists (photos in evening light), its photos
-are added (`--extra DIR` for other folders). Benchmark on the 80 test photos, as the app sees them
-(right side up, normalised), 40 photos per class: fly 71%, neural net 86%; training ~4 ms vs
-~49 ms. Full results and what each step changed: [docs/benchmark.md](docs/benchmark.md) (with
-the script that made them).
+expansion to 6,000 Kenyon cells, 5% active, one-shot learning, each gesture's stored pattern
+scaled to the same length; 16×16 RGB input) and a **standard neural net** (MLP, backprop;
+32×32 RGB input). Both are trained at startup on all 240 photos of
+`~/Code/Drosophila/datasets/rps_grove_upright` (the right-side-up copy of `rps_grove`; train +
+test; `--train-on train` for the 160 training photos only), plus the photos of
+`~/Code/Drosophila/datasets/rps_grove_session2` if it exists (240 photos in evening light;
+`--extra DIR` for other folders). The models were copied from `hackathon/rps_benchmark.py`.
+
+On 80 held-out photos in evening light: fly brain 81%, neural net 82% (with the first setups,
+2,000 cells and 16×16 for both: 71% and 55%; trained on daylight photos only: 36% and 46%).
+Details: [docs/benchmark.md](docs/benchmark.md), with the scripts that made the numbers.
+
+The slider and the model toggle are remembered between runs in `~/.config/rps-dog/settings.json`.
 
 ```sh
 uv run rps-dog --mock --open                                   # recorded photos, simulated dog
