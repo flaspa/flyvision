@@ -27,6 +27,11 @@ h1 { font: 600 1.5rem/1.2 var(--font-headline); margin: 0 0 12px; }
 .stop.on { background: var(--amber); color: var(--ink); }
 table { width: 100%; border-collapse: collapse; font: 500 13px/1.4 var(--font-label); margin-top: 8px; }
 td, th { padding: 4px; border-bottom: 1px solid var(--outline-variant); text-align: left; } td:not(:first-child), th:not(:first-child) { text-align: right; }
+.skills { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
+.skills button { min-height: 44px; border-radius: var(--r-sm); border: 1px solid var(--primary); background: var(--surface);
+  color: var(--primary); font: 600 14px/1.2 var(--font-label); cursor: pointer; }
+.skills button:active { background: var(--primary); color: var(--on-primary); }
+.ack { font: 600 14px/1.4 var(--font-label); margin-top: 8px; min-height: 1.4em; }
 .small { font-size: 12px; color: var(--ink-muted); margin-top: 6px; }
 </style></head><body><main>
 <div class="card"><h1>Rock paper scissors dog</h1><img class="cam" src="/camera.mjpg" id="cam" alt="live camera">
@@ -40,6 +45,9 @@ td, th { padding: 4px; border-bottom: 1px solid var(--outline-variant); text-ali
   <div class="move" id="move">waiting for a gesture</div>
   <div class="ms" id="ms">decision time: -</div>
   <button class="stop" id="stop">STOP</button>
+  <div class="label" style="margin-top:18px">Dog commands</div>
+  <div class="skills" id="skills"></div>
+  <div class="ack" id="ack"></div>
   <div class="label" style="margin-top:18px">Trained at startup</div>
   <table id="trained"></table>
   <div class="label" style="margin-top:14px">Benchmark (40 photos per class, 80 test photos)</div>
@@ -57,6 +65,20 @@ $("stop").onclick = () => post({ action: "stop", toggle: true });
 $("cam").onerror = () => setTimeout(() => { $("cam").src = "/camera.mjpg?t=" + Date.now(); }, 1000);
 const es = new EventSource("/api/stream");
 es.onopen = () => { $("cam").src = "/camera.mjpg?t=" + Date.now(); };  // after a restart too
+let skillsDrawn = false;
+function drawSkills(list) {
+  $("skills").innerHTML = "";
+  for (const [k, label] of list) {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = async () => {
+      const j = await (await post({ action: "skill", skill: k })).json();
+      if (!j.ok) $("ack").textContent = j.error;
+    };
+    $("skills").appendChild(b);
+  }
+  skillsDrawn = true;
+}
 es.onmessage = (e) => {
   const f = JSON.parse(e.data);
   $("m-fly").classList.toggle("on", f.mode === "fly"); $("m-mlp").classList.toggle("on", f.mode === "mlp");
@@ -71,6 +93,9 @@ es.onmessage = (e) => {
   const c = f.camera; $("camstate").textContent = `camera: ${c.state}` + (c.fps ? ` · ${c.fps.toFixed(1)} fps` : "") + (c.detail ? ` · ${c.detail}` : "");
   $("robot").textContent = (f.robot ? "robot: " + f.robot : "robot: none (--no-robot)") + (f.link && f.link !== "none" ? " · " + f.link : "");
   $("robot").style.color = f.link && f.link !== "connected" && f.link !== "none" ? "var(--coral)" : "";
+  if (f.skills && !skillsDrawn) drawSkills(f.skills);
+  if (f.ack !== undefined) { $("ack").textContent = f.ack ? "last command " + f.ack : "";
+    $("ack").style.color = f.ack && f.ack.includes("no answer") ? "var(--coral)" : ""; }
   $("robot").style.fontWeight = f.link && f.link !== "connected" && f.link !== "none" ? "700" : "";
 };
 </script></body></html>

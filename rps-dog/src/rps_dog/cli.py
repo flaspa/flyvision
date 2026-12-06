@@ -44,7 +44,19 @@ VOTE_WINDOW = 3
 VOTE_NEED = 2
 COOLDOWN_S = 4.0
 MODES = {"fly": "Fly brain", "mlp": "Standard neural net"}
-TRICKS = {"hi"}  # acknowledged by the firmware only when finished, several seconds later
+TRICKS = {"hi", "pee"}  # acknowledged by the firmware only when finished, several seconds later
+# Buttons on the page: the firmware's built-in postures and tricks (no gaits: they walk off).
+MANUAL = [
+    ("up", "Stand", "standing"),
+    ("sit", "Sit", "sitting"),
+    ("rest", "Rest", "resting"),
+    ("str", "Stretch", "stretching"),
+    ("hi", "Say hi", "saying hi"),
+    ("pee", "Pee", "peeing"),
+    ("buttUp", "Butt up", "butt up"),
+    ("balance", "Balance", "balancing"),
+]
+MANUAL_DOING = {k: d for k, _, d in MANUAL}
 FAILS_LOST = 2  # this many failed commands in a row: the link is treated as lost
 
 
@@ -244,10 +256,10 @@ def main(argv: list[str] | None = None) -> int:
             link["state"] = "not connected: is the dog switched on? (restart rps-dog)"
         link["busy"] = False
 
-    def send(skill: str) -> None:
+    def send(skill: str) -> bool:
         b = link["bot"]
         if b is None or link["busy"]:
-            return
+            return False
         job = link["job"]
         if job is not None and job.done.is_set() and job.result is None:
             link["fails"] += 1  # the last command got no answer (or failed to send)
@@ -256,6 +268,18 @@ def main(argv: list[str] | None = None) -> int:
         link["job"] = b.submit(
             P.encode_skill(skill), echo="k", timeout=15.0 if skill in TRICKS else 6.0
         )
+        link["sent"] = skill
+        return True
+
+    def ack() -> str | None:
+        job = link["job"]
+        if job is None:
+            return None
+        if not job.done.is_set():
+            return f"{link.get('sent')}: sent, waiting for the dog"
+        if job.result is None:
+            return f"{link.get('sent')}: no answer from the dog"
+        return f"{link.get('sent')}: done (the dog answered)"
 
     st = {
         "mode": "fly",
@@ -277,6 +301,18 @@ def main(argv: list[str] | None = None) -> int:
             with st["lock"]:
                 st["mode"] = cmd["mode"]
                 st["votes"].clear()
+            return {"ok": True}
+        if cmd.get("action") == "skill" and cmd.get("skill") in MANUAL_DOING:
+            name = cmd["skill"]
+            if link["bot"] is None:
+                return {"ok": False, "error": "no robot connected"}
+            if link["busy"]:
+                return {"ok": False, "error": "reconnecting to the dog"}
+            if not send(name):
+                return {"ok": False, "error": "could not send"}
+            with st["lock"]:  # gestures wait a moment, so the button's move is seen
+                st["move"], st["doing"] = f"button → {name}", MANUAL_DOING[name]
+                st["next_ok"] = time.monotonic() + COOLDOWN_S
             return {"ok": True}
         if cmd.get("action") == "stop":
             with st["lock"]:
@@ -329,6 +365,8 @@ def main(argv: list[str] | None = None) -> int:
                     if link["bot"] is None
                     else f"{link['bot'].model} {link['bot'].version}",
                     "link": link["state"],
+                    "ack": ack(),
+                    "skills": [[k, label] for k, label, _ in MANUAL],
                 }
             )
 
