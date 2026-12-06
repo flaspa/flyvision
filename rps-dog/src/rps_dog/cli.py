@@ -35,6 +35,7 @@ PROG = "rps-dog"
 DATA = Path("~/Code/Drosophila/datasets/rps_grove_upright").expanduser()  # right side up
 if not DATA.is_dir():
     DATA = DATA.with_name("rps_grove")  # the originals (auto-orientation turns them anyway)
+EXTRA = DATA.with_name("rps_grove_session2")  # photos in other light, trained on too
 MOVES = {"rock": "sit", "paper": "str", "scissors": "hi", "none": "up"}  # none: stand
 DOING = {"rock": "sitting", "paper": "stretching", "scissors": "saying hi", "none": "standing"}
 STAND_GAP_S = 1.5  # after standing up, a gesture may follow this soon
@@ -88,6 +89,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--camera-port", metavar="PATH", help="the Grove camera's port (default: find)")
     ap.add_argument("--data", type=Path, default=DATA, help="dataset folder with train/ and test/")
+    ap.add_argument(
+        "--extra",
+        type=Path,
+        action="append",
+        default=None,
+        help=f"more photos to train on (train/ and test/; default {EXTRA.name} if it exists)",
+    )
     ap.add_argument(
         "--train-on",
         choices=("all", "train"),
@@ -179,6 +187,14 @@ def main(argv: list[str] | None = None) -> int:
     if a.train_on == "all" and (a.data / "test").is_dir():  # every photo: train + test
         Xt, yt = load(a.data / "test")
         X, y = np.concatenate([X, Xt]), np.concatenate([y, yt])
+    extras = a.extra if a.extra is not None else ([EXTRA] if EXTRA.is_dir() and not a.mock else [])
+    for folder in extras:  # e.g. the same scene in evening light
+        for split in ("train", "test"):
+            if (folder / split).is_dir():
+                Xe, ye = load(folder / split)
+                if len(Xe):
+                    X, y = np.concatenate([X, Xe]), np.concatenate([y, ye])
+                    print(f"{PROG}: + {len(Xe)} photos from {folder.name}/{split}", flush=True)
     models, info = {}, {}
     for key, cls in (("fly", MushroomBody), ("mlp", MLP)):
         t = time.perf_counter()

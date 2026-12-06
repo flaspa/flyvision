@@ -4,7 +4,11 @@ Every model sees the same photos: N training photos per class (N = 1, 3, 5, 10, 
 random from train/, repeated over several draws) and is scored on all of test/ (never trained
 on). numpy + Pillow only.
 
-    flybrain/.venv/bin/python hackathon/rps_benchmark.py [--data datasets/rps_grove]
+    uv run python demos/rps-dog/docs/rps_benchmark.py [--data datasets/rps_grove] [--normalize]
+
+--normalize applies the rps-dog app's per-photo normalisation (each colour channel to mean 0,
+then the photo to standard deviation 1), so a darker or bluer room looks the same. Point --data
+at datasets/rps_grove_upright for the photos as the app sees them (all right side up).
 
 Models
 - Fly mushroom body: 2,000 Kenyon cells, each wired to 7 random inputs (PN->KC claws; ~7 is
@@ -30,6 +34,16 @@ CLASSES = ["rock", "paper", "scissors", "none"]
 SIDE = 16  # images reduced to 16x16 RGB = 768 inputs, the same for every model
 NS = [1, 3, 5, 10, 40]
 DRAWS = 10
+NORMALIZE = False  # --normalize
+
+
+def norm_img(x):
+    """As rps_dog.models.norm_img: channel means to 0, then the photo to std 1."""
+    if not NORMALIZE:
+        return x
+    c = x.reshape(-1, 3)
+    c = c - c.mean(0)
+    return (c / (c.std() + 1e-3)).ravel()
 
 
 def load(split_dir: Path):
@@ -38,7 +52,7 @@ def load(split_dir: Path):
         for f in sorted((split_dir / c).glob("*.jpg")):
             with Image.open(f) as im:
                 small = im.convert("RGB").resize((SIDE, SIDE), Image.BILINEAR)
-            X.append(np.asarray(small, dtype=np.float32).ravel() / 255)
+            X.append(norm_img(np.asarray(small, dtype=np.float32).ravel() / 255))
             y.append(ci)
     return np.array(X), np.array(y)
 
@@ -148,7 +162,10 @@ def main():
     root = Path(__file__).resolve().parents[1]
     ap.add_argument("--data", default=str(root / "datasets/rps_grove"))
     ap.add_argument("--out", default=str(Path(__file__).resolve().parent / "rps_benchmark"))
+    ap.add_argument("--normalize", action="store_true", help="per-photo normalisation (as the app)")
     a = ap.parse_args()
+    global NORMALIZE
+    NORMALIZE = a.normalize
     data = Path(a.data)
     Xtr, ytr = load(data / "train")
     Xte, yte = load(data / "test")
@@ -195,11 +212,13 @@ def main():
     lines = [
         "# Rock-paper-scissors: fly mushroom body vs standard neural net",
         "",
-        f"Data: `{data}` ({len(Xtr)} train, {len(Xte)} test photos, 4 classes: "
+        f"Data: `datasets/{data.name}` ({len(Xtr)} train, {len(Xte)} test photos, 4 classes: "
         + ", ".join(CLASSES)
         + "). Chance = 25%.",
         f"Accuracy on all {len(Xte)} test photos; mean ± std over {DRAWS} random draws of the "
         "training photos (1 draw at 40 per class). Times on this laptop.",
+        "Preprocessing: 16x16 RGB"
+        + (", per-photo normalisation (as the app)." if NORMALIZE else ", no normalisation."),
         "",
         "| Model | Photos per class | Test accuracy | Training time | Model size |",
         "|---|---:|---:|---:|---:|",
